@@ -84,7 +84,8 @@ public class YtControls extends FrameLayout {
 
     private FrameLayout controls;
     private LinearLayout topBar, bottomBar;
-    private ImageView playBtn, miniPlayBtn, fsBtn, settingsBtn;
+    private ImageView playBtn, volBtn, fsBtn, settingsBtn;
+    private boolean muted = false;
     private TextView timeView, speedBtn, qualBtn, hdBadge, copyUrlBtn, hud, unlockPill;
     private Runnable onCopyStreamUrl;
     private TextView leftFlash, rightFlash;
@@ -224,8 +225,10 @@ public class YtControls extends FrameLayout {
     public void setNeighbours(boolean hasPrev, boolean hasNext, Runnable prev, Runnable next) {
         onPrev = prev;
         onNext = next;
-        if (prevBtn != null) prevBtn.setVisibility(hasPrev ? View.VISIBLE : View.INVISIBLE);
-        if (nextBtn != null) nextBtn.setVisibility(hasNext ? View.VISIBLE : View.INVISIBLE);
+        if (exo == null) {
+            if (prevBtn != null) prevBtn.setVisibility(hasPrev ? View.VISIBLE : View.INVISIBLE);
+            if (nextBtn != null) nextBtn.setVisibility(hasNext ? View.VISIBLE : View.INVISIBLE);
+        }
     }
 
     public float currentSeconds() { return pos; }
@@ -418,16 +421,19 @@ public class YtControls extends FrameLayout {
 
         controls = new FrameLayout(c);
 
+        boolean simpleP2 = (exo != null);
+
         // Smooth cinema gradients (top + bottom)
         View topGrad = new View(c);
         topGrad.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xC4000000, 0x40000000, 0x00000000}));
+        if (simpleP2) topGrad.setVisibility(View.GONE);
         controls.addView(topGrad, new FrameLayout.LayoutParams(-1, dp(76), Gravity.TOP));
 
         View botGrad = new View(c);
         botGrad.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xD9000000, 0x55000000, 0x00000000}));
-        controls.addView(botGrad, new FrameLayout.LayoutParams(-1, dp(104), Gravity.BOTTOM));
+                new int[]{0xC8000000, 0x45000000, 0x00000000}));
+        controls.addView(botGrad, new FrameLayout.LayoutParams(-1, dp(96), Gravity.BOTTOM));
 
         // ---- TOP BAR (Official YouTube layout: Back + Title + HD Badge + Playlist + Settings Gear) ----
         topBar = new LinearLayout(c);
@@ -479,6 +485,7 @@ public class YtControls extends FrameLayout {
         });
         topBar.addView(settingsBtn);
 
+        if (simpleP2) topBar.setVisibility(View.GONE);
         controls.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         // ---- CENTER TRANSPORT ROW (Prev, -10s, Hero Play/Pause, +10s, Next) ----
@@ -493,7 +500,17 @@ public class YtControls extends FrameLayout {
         FrameLayout b10 = skipButton(false);
         b10.setOnClickListener(v -> { skip(-10); scheduleHide(); });
 
-        playBtn = iconRound(R.drawable.ic_play, 30, 62, true);
+        if (simpleP2) {
+            playBtn = new ImageView(c);
+            playBtn.setScaleType(ImageView.ScaleType.CENTER);
+            playBtn.setImageDrawable(UI.icon(c, R.drawable.ic_play, 30, Color.BLACK));
+            playBtn.setBackground(UI.box(0xF2FFFFFF, dp(64), 0, 0));
+            playBtn.setForeground(UI.rippleOver(c, dp(64)));
+            playBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(64)));
+            Motion.press(playBtn);
+        } else {
+            playBtn = iconRound(R.drawable.ic_play, 30, 62, true);
+        }
         playBtn.setOnClickListener(v -> { togglePlay(); scheduleHide(); });
 
         FrameLayout f10 = skipButton(true);
@@ -503,80 +520,97 @@ public class YtControls extends FrameLayout {
         nextBtn.setOnClickListener(v -> { if (onNext != null) onNext.run(); });
         nextBtn.setVisibility(View.INVISIBLE);
 
-        LinearLayout.LayoutParams mPrev = new LinearLayout.LayoutParams(dp(40), dp(40));
-        mPrev.rightMargin = dp(12);
-        center.addView(prevBtn, mPrev);
+        if (simpleP2) {
+            prevBtn.setVisibility(View.GONE);
+            nextBtn.setVisibility(View.GONE);
+            center.addView(playBtn, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        } else {
+            LinearLayout.LayoutParams mPrev = new LinearLayout.LayoutParams(dp(40), dp(40));
+            mPrev.rightMargin = dp(12);
+            center.addView(prevBtn, mPrev);
 
-        LinearLayout.LayoutParams mSkipL = new LinearLayout.LayoutParams(dp(46), dp(46));
-        mSkipL.rightMargin = dp(18);
-        center.addView(b10, mSkipL);
+            LinearLayout.LayoutParams mSkipL = new LinearLayout.LayoutParams(dp(46), dp(46));
+            mSkipL.rightMargin = dp(18);
+            center.addView(b10, mSkipL);
 
-        center.addView(playBtn, new LinearLayout.LayoutParams(dp(62), dp(62)));
+            center.addView(playBtn, new LinearLayout.LayoutParams(dp(62), dp(62)));
 
-        LinearLayout.LayoutParams mSkipR = new LinearLayout.LayoutParams(dp(46), dp(46));
-        mSkipR.leftMargin = dp(18);
-        center.addView(f10, mSkipR);
+            LinearLayout.LayoutParams mSkipR = new LinearLayout.LayoutParams(dp(46), dp(46));
+            mSkipR.leftMargin = dp(18);
+            center.addView(f10, mSkipR);
 
-        LinearLayout.LayoutParams mNext = new LinearLayout.LayoutParams(dp(40), dp(40));
-        mNext.leftMargin = dp(12);
-        center.addView(nextBtn, mNext);
+            LinearLayout.LayoutParams mNext = new LinearLayout.LayoutParams(dp(40), dp(40));
+            mNext.leftMargin = dp(12);
+            center.addView(nextBtn, mNext);
+        }
 
         controls.addView(center, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
-        // ---- BOTTOM BAR (Website-style dark obsidian glass dock for Player 2; classic YouTube for Player 1) ----
-        boolean webDock = (exo != null);
+        // ---- BOTTOM BAR (Clean minimal HTML5-style controls for Player 2; classic YouTube for Player 1) ----
         bottomBar = new LinearLayout(c);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
-        if (webDock) {
-            bottomBar.setPadding(dp(12), dp(6), dp(12), dp(8));
-            bottomBar.setBackground(UI.box(0xDE161316, dp(16), 0x26FFFFFF, dp(1)));
-        } else {
-            bottomBar.setPadding(dp(12), 0, dp(12), dp(6));
-        }
+        bottomBar.setPadding(dp(14), 0, dp(14), dp(8));
 
         LinearLayout infoRow = new LinearLayout(c);
         infoRow.setOrientation(LinearLayout.HORIZONTAL);
         infoRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        if (webDock) {
-            miniPlayBtn = iconGhost(R.drawable.ic_play, 17, 32);
-            miniPlayBtn.setOnClickListener(v -> { togglePlay(); scheduleHide(); });
-            LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(dp(32), dp(32));
-            mpLp.rightMargin = dp(8);
-            infoRow.addView(miniPlayBtn, mpLp);
-        }
-
-        timeView = txt("00:00 / --:--", 12);
+        timeView = txt("0:00 / --:--", simpleP2 ? 14f : 12f);
         timeView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         infoRow.addView(timeView, new LinearLayout.LayoutParams(0, -2, 1f));
 
         speedBtn = pillLabel("1x", 40);
         speedBtn.setOnClickListener(v -> showSpeedMenu());
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-2, dp(26));
-        spLp.rightMargin = dp(6);
-        infoRow.addView(speedBtn, spLp);
-
         qualBtn = pillLabel("Auto", 48);
         qualBtn.setOnClickListener(v -> showQualityMenu());
-        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-2, dp(26));
-        qLp.rightMargin = dp(6);
-        infoRow.addView(qualBtn, qLp);
 
-        fsBtn = iconGhost(R.drawable.ic_fullscreen, 19, 34);
-        fsBtn.setOnClickListener(v -> { host.toggleFullscreen(); scheduleHide(); });
-        infoRow.addView(fsBtn);
+        if (simpleP2) {
+            volBtn = new ImageView(c);
+            volBtn.setScaleType(ImageView.ScaleType.CENTER);
+            volBtn.setImageDrawable(UI.icon(c, R.drawable.ic_volume, 22, Color.WHITE));
+            volBtn.setForeground(UI.rippleOver(c, dp(20)));
+            volBtn.setOnClickListener(v -> {
+                muted = !muted;
+                if (exo != null) exo.setVolume(muted ? 0f : 1f);
+                volBtn.setAlpha(muted ? 0.42f : 1f);
+                scheduleHide();
+            });
+            Motion.press(volBtn);
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+            vLp.rightMargin = dp(8);
+            infoRow.addView(volBtn, vLp);
 
-        if (!webDock) {
-            bottomBar.addView(infoRow, new LinearLayout.LayoutParams(-1, -2));
+            fsBtn = new ImageView(c);
+            fsBtn.setScaleType(ImageView.ScaleType.CENTER);
+            fsBtn.setImageDrawable(UI.icon(c, R.drawable.ic_fullscreen, 22, Color.WHITE));
+            fsBtn.setForeground(UI.rippleOver(c, dp(20)));
+            fsBtn.setOnClickListener(v -> { host.toggleFullscreen(); scheduleHide(); });
+            Motion.press(fsBtn);
+            infoRow.addView(fsBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        } else {
+            LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-2, dp(26));
+            spLp.rightMargin = dp(6);
+            infoRow.addView(speedBtn, spLp);
+
+            LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-2, dp(26));
+            qLp.rightMargin = dp(6);
+            infoRow.addView(qualBtn, qLp);
+
+            fsBtn = iconGhost(R.drawable.ic_fullscreen, 19, 34);
+            fsBtn.setOnClickListener(v -> { host.toggleFullscreen(); scheduleHide(); });
+            infoRow.addView(fsBtn);
         }
+
+        bottomBar.addView(infoRow, new LinearLayout.LayoutParams(-1, -2));
 
         seek = new SeekBar(c);
         seek.setMax(1000);
-        seek.setPadding(dp(6), dp(6), dp(6), dp(6));
-        seek.setProgressTintList(ColorStateList.valueOf(RED));
-        seek.setThumbTintList(ColorStateList.valueOf(RED));
-        seek.setSecondaryProgressTintList(ColorStateList.valueOf(0x66FFFFFF));
-        seek.setProgressBackgroundTintList(ColorStateList.valueOf(0x3DFFFFFF));
+        seek.setPadding(dp(4), dp(6), dp(4), dp(6));
+        int barCol = simpleP2 ? Color.WHITE : RED;
+        seek.setProgressTintList(ColorStateList.valueOf(barCol));
+        seek.setThumbTintList(ColorStateList.valueOf(barCol));
+        seek.setSecondaryProgressTintList(ColorStateList.valueOf(0x77FFFFFF));
+        seek.setProgressBackgroundTintList(ColorStateList.valueOf(0x4DFFFFFF));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
                 if (fromUser && dur > 0) {
@@ -603,21 +637,9 @@ public class YtControls extends FrameLayout {
             }
         });
         LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(-1, dp(26));
-        skLp.topMargin = webDock ? 0 : dp(2);
+        skLp.topMargin = dp(2);
         bottomBar.addView(seek, skLp);
-        if (webDock) {
-            LinearLayout.LayoutParams irLp = new LinearLayout.LayoutParams(-1, -2);
-            irLp.topMargin = dp(2);
-            bottomBar.addView(infoRow, irLp);
-        }
-
-        FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        if (webDock) {
-            botLp.leftMargin = dp(10);
-            botLp.rightMargin = dp(10);
-            botLp.bottomMargin = dp(8);
-        }
-        controls.addView(bottomBar, botLp);
+        controls.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         addView(controls, new FrameLayout.LayoutParams(-1, -1));
 
         // Official YouTube-style Lock Screen unlock pill (bottom-center)
@@ -1137,8 +1159,8 @@ public class YtControls extends FrameLayout {
 
     private void updatePlayIcon() {
         int playIc = ended ? R.drawable.ic_replay : (playing ? R.drawable.ic_pause : R.drawable.ic_play);
-        playBtn.setImageDrawable(UI.icon(getContext(), playIc, 30, Color.WHITE));
-        if (miniPlayBtn != null) miniPlayBtn.setImageDrawable(UI.icon(getContext(), playIc, 17, Color.WHITE));
+        int iconTint = (exo != null) ? Color.BLACK : Color.WHITE;
+        playBtn.setImageDrawable(UI.icon(getContext(), playIc, 30, iconTint));
     }
 
     private void setTimeText(float current, float total) {

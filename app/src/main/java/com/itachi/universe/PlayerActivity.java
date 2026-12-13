@@ -785,29 +785,33 @@ public class PlayerActivity extends BaseActivity {
     }
 
     private Models.StreamBundle fetchStreamBundleSmart(int targetId, boolean forceBackendRefresh) throws Api.ApiException {
-        if (!forceBackendRefresh) {
-            Models.PlaySource src = Api.playSource(targetId, "video");
-            String ytId = MediaLinks.youtubeId(src.url);
-            if (ytId != null) {
-                currentYoutubeId = ytId;
-                Models.StreamBundle local = YouTubeExtractor.extract(ytId);
-                if (local != null && local.streams != null && !local.streams.isEmpty()) {
-                    return local;
-                }
-                return Api.playStreams(targetId, false);
+        // Always prefer backend /play/{id}/streams first so Cloudflare AES-256-GCM encryption
+        // and server-side yt_streams (deno/ejs/cookies) are used cleanly without on-device 403s.
+        try {
+            Models.StreamBundle backend = Api.playStreams(targetId, forceBackendRefresh);
+            if (backend != null && ((backend.streams != null && !backend.streams.isEmpty())
+                    || ("direct".equals(backend.kind) && backend.url != null && !backend.url.isEmpty())
+                    || "stream".equals(backend.kind))) {
+                return backend;
             }
-            Models.StreamBundle direct = new Models.StreamBundle();
-            direct.kind = "direct";
-            direct.url = src.url;
-            return direct;
+        } catch (Api.ApiException backendErr) {
+            if (forceBackendRefresh) throw backendErr;
         }
-        if (currentYoutubeId != null && !currentYoutubeId.isEmpty()) {
-            Models.StreamBundle local = YouTubeExtractor.extract(currentYoutubeId);
+        // Fallback to direct PlaySource / on-device extractor only if backend streams unavailable
+        Models.PlaySource src = Api.playSource(targetId, "video");
+        String ytId = MediaLinks.youtubeId(src.url);
+        if (ytId != null) {
+            currentYoutubeId = ytId;
+            Models.StreamBundle local = YouTubeExtractor.extract(ytId);
             if (local != null && local.streams != null && !local.streams.isEmpty()) {
                 return local;
             }
+            return Api.playStreams(targetId, true);
         }
-        return Api.playStreams(targetId, true);
+        Models.StreamBundle direct = new Models.StreamBundle();
+        direct.kind = "direct";
+        direct.url = src.url;
+        return direct;
     }
 
     private void loadStreamPlayer() {
