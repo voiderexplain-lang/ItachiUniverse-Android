@@ -245,6 +245,8 @@ private fun openInAppPlayer(
     audioUrl: String = "",
     preBuiltQualitiesJson: String = "",
     fallbackUrl: String = "",
+    savedPlaylist: List<SavedStreams.Item> = emptyList(),
+    savedStartIdx: Int = 0,
 ) {
     val i = Intent(ctx, PlayerActivity::class.java)
     i.putExtra("id", -1)
@@ -260,6 +262,24 @@ private fun openInAppPlayer(
     val qJson = preBuiltQualitiesJson.ifEmpty { buildQualitiesJson(qualities, audioUrl) }
     if (qJson.isNotEmpty()) {
         i.putExtra("stream_qualities_json", qJson)
+    }
+    if (savedPlaylist.size > 1) {
+        val urls = savedPlaylist.map { it.directUrl.ifEmpty { it.streamUrl } }.toTypedArray()
+        val fbs = savedPlaylist.map { it2 ->
+            val o = it2.directUrl.ifEmpty { it2.streamUrl }
+            if (it2.streamUrl.isNotEmpty() && it2.streamUrl != o) it2.streamUrl else ""
+        }.toTypedArray()
+        val auds = savedPlaylist.map { it.audioUrl }.toTypedArray()
+        val quals = savedPlaylist.map { it.qualitiesJson }.toTypedArray()
+        val subs = savedPlaylist.map { "${it.site} • ${it.qualityLabel}" }.toTypedArray()
+        val ttls = savedPlaylist.map { it.title.ifEmpty { "Saved Video" } }.toTypedArray()
+        i.putExtra("saved_playlist_urls", urls)
+        i.putExtra("saved_playlist_fallbacks", fbs)
+        i.putExtra("saved_playlist_audios", auds)
+        i.putExtra("saved_playlist_qualities", quals)
+        i.putExtra("saved_playlist_subtitles", subs)
+        i.putExtra("titles", ttls)
+        i.putExtra("saved_playlist_index", savedStartIdx.coerceIn(0, savedPlaylist.lastIndex))
     }
     ctx.startActivity(i)
 }
@@ -1435,6 +1455,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                             onClick = {
                                                 val orig = item.directUrl.ifEmpty { item.streamUrl }
                                                 val fb = if (item.streamUrl.isNotEmpty() && item.streamUrl != orig) item.streamUrl else ""
+                                                val sIdx = savedList.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
                                                 openInAppPlayer(
                                                     ctx = ctx,
                                                     streamUrl = orig,
@@ -1443,6 +1464,8 @@ fun DownloaderPage(activity: BaseActivity) {
                                                     audioUrl = item.audioUrl,
                                                     preBuiltQualitiesJson = item.qualitiesJson,
                                                     fallbackUrl = fb,
+                                                    savedPlaylist = savedList,
+                                                    savedStartIdx = sIdx,
                                                 )
                                             },
                                             shape = RoundedCornerShape(11.dp),
@@ -1486,6 +1509,8 @@ fun DownloaderPage(activity: BaseActivity) {
                                                                         qualitiesJson = buildQualitiesJson(qs, audio),
                                                                     ),
                                                                 )
+                                                                val latestSaved = SavedStreams.snapshot(ctx)
+                                                                val rIdx = latestSaved.indexOfFirst { it.id == updated.id }.coerceAtLeast(0)
                                                                 openInAppPlayer(
                                                                     ctx = ctx,
                                                                     streamUrl = updated.playableUrl(),
@@ -1493,6 +1518,8 @@ fun DownloaderPage(activity: BaseActivity) {
                                                                     subtitle = "${updated.site} • ${updated.qualityLabel}",
                                                                     audioUrl = updated.audioUrl,
                                                                     preBuiltQualitiesJson = updated.qualitiesJson,
+                                                                    savedPlaylist = latestSaved,
+                                                                    savedStartIdx = rIdx,
                                                                 )
                                                             } else {
                                                                 Toast.makeText(ctx, "Could not refresh link.", Toast.LENGTH_SHORT).show()

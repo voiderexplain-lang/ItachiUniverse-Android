@@ -95,6 +95,11 @@ public class PlayerActivity extends BaseActivity {
     private String directQualitiesJson = null;
     private String directAudioUrl = null;
     private String directFallbackUrl = null;
+    private String[] savedUrls = null;
+    private String[] savedFallbacks = null;
+    private String[] savedAudios = null;
+    private String[] savedQualities = null;
+    private String[] savedSubtitles = null;
     private boolean triedFallbackUrl = false;
     private int videoWidth = 0;
     private int videoHeight = 0;
@@ -215,19 +220,38 @@ public class PlayerActivity extends BaseActivity {
         directAudioUrl = getIntent().getStringExtra("stream_audio_url");
         directFallbackUrl = getIntent().getStringExtra("stream_fallback_url");
 
+        savedUrls = getIntent().getStringArrayExtra("saved_playlist_urls");
+        savedFallbacks = getIntent().getStringArrayExtra("saved_playlist_fallbacks");
+        savedAudios = getIntent().getStringArrayExtra("saved_playlist_audios");
+        savedQualities = getIntent().getStringArrayExtra("saved_playlist_qualities");
+        savedSubtitles = getIntent().getStringArrayExtra("saved_playlist_subtitles");
         ids = getIntent().getIntArrayExtra("ids");
         titles = getIntent().getStringArrayExtra("titles");
         frees = getIntent().getBooleanArrayExtra("frees");
         pdfFlags = getIntent().getBooleanArrayExtra("pdfs");
-        if (ids == null || titles == null || frees == null || pdfFlags == null
+        if (savedUrls != null && savedUrls.length > 1 && titles != null && titles.length == savedUrls.length) {
+            int n = savedUrls.length;
+            ids = new int[n];
+            frees = new boolean[n];
+            pdfFlags = new boolean[n];
+            for (int k = 0; k < n; k++) {
+                ids[k] = -1000 - k;
+                frees[k] = true;
+                pdfFlags[k] = false;
+            }
+            index = Math.max(0, Math.min(getIntent().getIntExtra("saved_playlist_index", 0), n - 1));
+            lectureId = -1;
+        } else if (ids == null || titles == null || frees == null || pdfFlags == null
                 || ids.length != titles.length || ids.length != frees.length || ids.length != pdfFlags.length) {
             ids = new int[]{lectureId};
             titles = new String[]{title};
             frees = new boolean[]{true};
             pdfFlags = new boolean[]{hasPdf};
+            index = 0;
+        } else {
+            index = 0;
+            for (int k = 0; k < ids.length; k++) if (ids[k] == lectureId) index = k;
         }
-        index = 0;
-        for (int k = 0; k < ids.length; k++) if (ids[k] == lectureId) index = k;
         tab = ids.length > 1 ? T_LECT : T_MARK;
 
         rootCol = new LinearLayout(this);
@@ -341,6 +365,9 @@ public class PlayerActivity extends BaseActivity {
             }
         });
 
+        if (savedUrls != null && savedUrls.length > 1) {
+            setDrawer(true);
+        }
         load();
     }
 
@@ -358,7 +385,7 @@ public class PlayerActivity extends BaseActivity {
         for (int k = 0; k < n; k++) {
             int id = tabIds.get(k);
             ic[k] = id == T_LECT ? R.drawable.ic_library : id == T_MARK ? R.drawable.ic_bookmark : R.drawable.ic_pdf;
-            names[k] = id == T_LECT ? "Lectures " + ids.length
+            names[k] = id == T_LECT ? ((savedUrls != null ? "Saved " : "Lectures ") + ids.length)
                     : id == T_MARK ? "Bookmarks" + (Bookmarks.count(this, lectureId) > 0 ? " " + Bookmarks.count(this, lectureId) : "")
                     : "PDF";
         }
@@ -419,7 +446,7 @@ public class PlayerActivity extends BaseActivity {
     private void updateDrawerLabel() {
         if (drawerLabel == null) return;
         StringBuilder sb = new StringBuilder();
-        if (ids.length > 1) sb.append("Lectures ").append(ids.length).append("  \u00B7  ");
+        if (ids.length > 1) sb.append(savedUrls != null ? "Saved " : "Lectures ").append(ids.length).append("  \u00B7  ");
         sb.append("Bookmarks");
         if (hasPdf) sb.append("  \u00B7  PDF");
         drawerLabel.setText(sb.toString());
@@ -561,7 +588,8 @@ public class PlayerActivity extends BaseActivity {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.addView(UI.tv(this, titles[k], 15, true, UI.text(this)));
-            if (!subtitle.isEmpty()) col.addView(UI.tv(this, subtitle, 11, false, UI.dim(this)));
+            String rowSub = (savedSubtitles != null && k < savedSubtitles.length && savedSubtitles[k] != null) ? savedSubtitles[k] : subtitle;
+            if (!rowSub.isEmpty()) col.addView(UI.tv(this, rowSub, 11, false, UI.dim(this)));
             if (now) col.addView(UI.tv(this, "Now playing", 11, true, UI.TEAL));
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
             if (lockedAt(k)) row.addView(UI.iconView(this, R.drawable.ic_lock, 16, UI.dim(this)));
@@ -641,7 +669,17 @@ public class PlayerActivity extends BaseActivity {
         saveExoProgress();
         cancelAutoNext();
         index = k;
-        lectureId = ids[k];
+        if (savedUrls != null && k < savedUrls.length) {
+            lectureId = -1;
+            directPlayUrl = savedUrls[k];
+            directFallbackUrl = (savedFallbacks != null && k < savedFallbacks.length) ? savedFallbacks[k] : null;
+            directAudioUrl = (savedAudios != null && k < savedAudios.length) ? savedAudios[k] : null;
+            directQualitiesJson = (savedQualities != null && k < savedQualities.length) ? savedQualities[k] : null;
+            subtitle = (savedSubtitles != null && k < savedSubtitles.length && savedSubtitles[k] != null) ? savedSubtitles[k] : subtitle;
+            triedFallbackUrl = false;
+        } else {
+            lectureId = ids[k];
+        }
         title = titles[k];
         hasPdf = pdfFlags[k];
         lastSavedAt = -100f;
@@ -919,9 +957,9 @@ public class PlayerActivity extends BaseActivity {
     private static androidx.media3.exoplayer.DefaultLoadControl buildLowRamLoadControl() {
         return new androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setAllocator(new androidx.media3.exoplayer.upstream.DefaultAllocator(true, 64 * 1024))
-                .setBufferDurationsMs(4_000, 12_000, 1_200, 2_500)
-                .setTargetBufferBytes(12 * 1024 * 1024)
-                .setPrioritizeTimeOverSizeThresholds(false)
+                .setBufferDurationsMs(15_000, 45_000, 1_500, 3_500)
+                .setTargetBufferBytes(32 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
     }
 
@@ -1113,6 +1151,8 @@ public class PlayerActivity extends BaseActivity {
                 : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
         streamHttpFactory = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(20_000)
                 .setUserAgent(ua);
         Map<String, String> cfHdrs = cfWorkerHeaders(firstUrl);
         if (cfHdrs.isEmpty() && bundle.audioUrl != null) cfHdrs = cfWorkerHeaders(bundle.audioUrl);
@@ -1167,7 +1207,7 @@ public class PlayerActivity extends BaseActivity {
         pv.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         videoHolder.addView(pv, new FrameLayout.LayoutParams(-1, -1));
 
-        ytControls = new YtControls(this, player, pv, title, new YtControls.Host() {
+        ytControls = new YtControls(this, player, pv, title, lectureId >= 0, new YtControls.Host() {
             @Override public boolean isFullscreen() { return fullscreen || landscape(); }
             @Override public void toggleFullscreen() { setFullscreen(!(fullscreen || landscape())); }
             @Override public void onBack() { getOnBackPressedDispatcher().onBackPressed(); }
@@ -1178,7 +1218,7 @@ public class PlayerActivity extends BaseActivity {
         ytControls.setOnPlaylist(ids.length > 1 ? this::showPlaylistPanel : null);
         boolean cfEnc = (firstUrl != null && firstUrl.contains("/s?t=v1."))
                 || (bundle.audioUrl != null && bundle.audioUrl.contains("/s?t=v1."));
-        setPlayer2EncryptedBadge(true, cfEnc);
+        setPlayer2EncryptedBadge(lectureId >= 0, cfEnc);
         bindStreamQualitiesToControls(bundle, currentStreamIdx);
         if (lectureId < 0) {
             ytControls.setOnCopyStreamUrl(this::copyActiveStreamUrl);
@@ -1231,6 +1271,8 @@ public class PlayerActivity extends BaseActivity {
         }
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(20_000)
                 .setDefaultRequestProperties(headers);
         player = new ExoPlayer.Builder(this)
                 .setLoadControl(buildLowRamLoadControl())
@@ -1257,14 +1299,14 @@ public class PlayerActivity extends BaseActivity {
                 }
             }
         });
-        setPlayer2EncryptedBadge(true, src.url != null && src.url.contains("/s?t=v1."));
+        setPlayer2EncryptedBadge(lectureId >= 0, src.url != null && src.url.contains("/s?t=v1."));
         PlayerView pv = new PlayerView(this);
         pv.setPlayer(player);
         pv.setUseController(false);
         pv.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
         pv.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         videoHolder.addView(pv, new FrameLayout.LayoutParams(-1, -1));
-        ytControls = new YtControls(this, player, pv, title, new YtControls.Host() {
+        ytControls = new YtControls(this, player, pv, title, lectureId >= 0, new YtControls.Host() {
             @Override public boolean isFullscreen() { return fullscreen || landscape(); }
             @Override public void toggleFullscreen() { setFullscreen(!(fullscreen || landscape())); }
             @Override public void onBack() { getOnBackPressedDispatcher().onBackPressed(); }

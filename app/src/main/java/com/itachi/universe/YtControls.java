@@ -76,6 +76,7 @@ public class YtControls extends FrameLayout {
     private final ExoPlayer exo;
     private final PlayerView exoView;
     private final Host host;
+    private final boolean simpleStyle;
     private final AudioManager audio;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final GestureDetector gd;
@@ -110,21 +111,26 @@ public class YtControls extends FrameLayout {
     private final Runnable hideUnlock;
 
     public YtControls(Activity a, YouTubePlayerView player, String title, Host host) {
-        this(a, player, null, null, title, host);
+        this(a, player, null, null, title, false, host);
     }
 
     public YtControls(Activity a, ExoPlayer player, PlayerView view, String title, Host host) {
-        this(a, null, player, view, title, host);
+        this(a, null, player, view, title, false, host);
+    }
+
+    public YtControls(Activity a, ExoPlayer player, PlayerView view, String title, boolean simpleStyle, Host host) {
+        this(a, null, player, view, title, simpleStyle, host);
     }
 
     private YtControls(Activity a, YouTubePlayerView youtube, ExoPlayer media, PlayerView view,
-                       String title, Host host) {
+                       String title, boolean simpleStyle, Host host) {
         super(a);
         this.act = a;
         this.yt = youtube;
         this.exo = media;
         this.exoView = view;
         this.host = host;
+        this.simpleStyle = simpleStyle && (media != null);
         this.audio = (AudioManager) a.getSystemService(Context.AUDIO_SERVICE);
         this.maxVol = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         this.slop = ViewConfiguration.get(a).getScaledTouchSlop();
@@ -225,7 +231,7 @@ public class YtControls extends FrameLayout {
     public void setNeighbours(boolean hasPrev, boolean hasNext, Runnable prev, Runnable next) {
         onPrev = prev;
         onNext = next;
-        if (exo == null) {
+        if (!simpleStyle) {
             if (prevBtn != null) prevBtn.setVisibility(hasPrev ? View.VISIBLE : View.INVISIBLE);
             if (nextBtn != null) nextBtn.setVisibility(hasNext ? View.VISIBLE : View.INVISIBLE);
         }
@@ -421,7 +427,7 @@ public class YtControls extends FrameLayout {
 
         controls = new FrameLayout(c);
 
-        boolean simpleP2 = (exo != null);
+        boolean simpleP2 = this.simpleStyle;
 
         // Smooth cinema gradients (top + bottom)
         View topGrad = new View(c);
@@ -1159,7 +1165,7 @@ public class YtControls extends FrameLayout {
 
     private void updatePlayIcon() {
         int playIc = ended ? R.drawable.ic_replay : (playing ? R.drawable.ic_pause : R.drawable.ic_play);
-        int iconTint = (exo != null) ? Color.BLACK : Color.WHITE;
+        int iconTint = simpleStyle ? Color.BLACK : Color.WHITE;
         playBtn.setImageDrawable(UI.icon(getContext(), playIc, 30, iconTint));
     }
 
