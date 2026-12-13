@@ -84,7 +84,7 @@ public class YtControls extends FrameLayout {
 
     private FrameLayout controls;
     private LinearLayout topBar, bottomBar;
-    private ImageView playBtn, fsBtn, settingsBtn;
+    private ImageView playBtn, miniPlayBtn, fsBtn, settingsBtn;
     private TextView timeView, speedBtn, qualBtn, hdBadge, copyUrlBtn, hud, unlockPill;
     private Runnable onCopyStreamUrl;
     private TextView leftFlash, rightFlash;
@@ -523,14 +523,28 @@ public class YtControls extends FrameLayout {
 
         controls.addView(center, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
-        // ---- BOTTOM BAR (Official YouTube layout: Time + Quality/Speed Pills + Fullscreen ABOVE Red Seekbar) ----
+        // ---- BOTTOM BAR (Website-style dark obsidian glass dock for Player 2; classic YouTube for Player 1) ----
+        boolean webDock = (exo != null);
         bottomBar = new LinearLayout(c);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
-        bottomBar.setPadding(dp(12), 0, dp(12), dp(6));
+        if (webDock) {
+            bottomBar.setPadding(dp(12), dp(6), dp(12), dp(8));
+            bottomBar.setBackground(UI.box(0xDE161316, dp(16), 0x26FFFFFF, dp(1)));
+        } else {
+            bottomBar.setPadding(dp(12), 0, dp(12), dp(6));
+        }
 
         LinearLayout infoRow = new LinearLayout(c);
         infoRow.setOrientation(LinearLayout.HORIZONTAL);
         infoRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        if (webDock) {
+            miniPlayBtn = iconGhost(R.drawable.ic_play, 17, 32);
+            miniPlayBtn.setOnClickListener(v -> { togglePlay(); scheduleHide(); });
+            LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(dp(32), dp(32));
+            mpLp.rightMargin = dp(8);
+            infoRow.addView(miniPlayBtn, mpLp);
+        }
 
         timeView = txt("00:00 / --:--", 12);
         timeView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -552,7 +566,9 @@ public class YtControls extends FrameLayout {
         fsBtn.setOnClickListener(v -> { host.toggleFullscreen(); scheduleHide(); });
         infoRow.addView(fsBtn);
 
-        bottomBar.addView(infoRow, new LinearLayout.LayoutParams(-1, -2));
+        if (!webDock) {
+            bottomBar.addView(infoRow, new LinearLayout.LayoutParams(-1, -2));
+        }
 
         seek = new SeekBar(c);
         seek.setMax(1000);
@@ -586,11 +602,22 @@ public class YtControls extends FrameLayout {
                 scheduleHide();
             }
         });
-        LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(-1, dp(28));
-        skLp.topMargin = dp(2);
+        LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(-1, dp(26));
+        skLp.topMargin = webDock ? 0 : dp(2);
         bottomBar.addView(seek, skLp);
+        if (webDock) {
+            LinearLayout.LayoutParams irLp = new LinearLayout.LayoutParams(-1, -2);
+            irLp.topMargin = dp(2);
+            bottomBar.addView(infoRow, irLp);
+        }
 
-        controls.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        if (webDock) {
+            botLp.leftMargin = dp(10);
+            botLp.rightMargin = dp(10);
+            botLp.bottomMargin = dp(8);
+        }
+        controls.addView(bottomBar, botLp);
         addView(controls, new FrameLayout.LayoutParams(-1, -1));
 
         // Official YouTube-style Lock Screen unlock pill (bottom-center)
@@ -1109,7 +1136,9 @@ public class YtControls extends FrameLayout {
     // ------------------------------------------------------------------ state -> views
 
     private void updatePlayIcon() {
-        playBtn.setImageDrawable(UI.icon(getContext(), ended ? R.drawable.ic_replay : (playing ? R.drawable.ic_pause : R.drawable.ic_play), 30, Color.WHITE));
+        int playIc = ended ? R.drawable.ic_replay : (playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        playBtn.setImageDrawable(UI.icon(getContext(), playIc, 30, Color.WHITE));
+        if (miniPlayBtn != null) miniPlayBtn.setImageDrawable(UI.icon(getContext(), playIc, 17, Color.WHITE));
     }
 
     private void setTimeText(float current, float total) {

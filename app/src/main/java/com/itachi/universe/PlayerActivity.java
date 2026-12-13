@@ -238,6 +238,19 @@ public class PlayerActivity extends BaseActivity {
         videoHolder.setBackgroundColor(Color.BLACK);
         rootCol.addView(videoHolder);
 
+        // Website-style inline Quality pill bar right below Player 2 video (hidden in landscape/fullscreen)
+        boolean darkUi = UI.dark(this);
+        webQualityBar = new android.widget.HorizontalScrollView(this);
+        webQualityBar.setHorizontalScrollBarEnabled(false);
+        webQualityBar.setBackgroundColor(darkUi ? 0xFF1F1A1F : 0xFFEFE9EF);
+        webQualityBar.setVisibility(View.GONE);
+        webQualityRow = new LinearLayout(this);
+        webQualityRow.setOrientation(LinearLayout.HORIZONTAL);
+        webQualityRow.setGravity(Gravity.CENTER_VERTICAL);
+        webQualityRow.setPadding(UI.dp(this, 16), UI.dp(this, 9), UI.dp(this, 16), UI.dp(this, 9));
+        webQualityBar.addView(webQualityRow, new FrameLayout.LayoutParams(-2, -2));
+        rootCol.addView(webQualityBar, UI.matchWrap());
+
         info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(UI.dp(this, 18), UI.dp(this, 14), UI.dp(this, 18), 0);
@@ -251,6 +264,13 @@ public class PlayerActivity extends BaseActivity {
         titleView = UI.tv(this, title, 20, true, UI.text(this));
         titleView.setTypeface(displayFont());
         info.addView(titleView);
+        encryptedPill = UI.tv(this, "\uD83D\uDD12 Encrypted Cloudflare Stream", 11, true, 0xFF18B89A);
+        encryptedPill.setBackground(UI.box(0x2818B89A, UI.dp(this, 50), 0x5518B89A, Math.max(1, UI.dp(this, 1))));
+        encryptedPill.setPadding(UI.dp(this, 10), UI.dp(this, 4), UI.dp(this, 10), UI.dp(this, 4));
+        encryptedPill.setVisibility(View.GONE);
+        LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(-2, -2);
+        epLp.topMargin = UI.dp(this, 6);
+        info.addView(encryptedPill, epLp);
         rootCol.addView(info, UI.matchWrap());
 
         // Under the video nothing is shown until the student opens this handle, so the lecture
@@ -387,6 +407,10 @@ public class PlayerActivity extends BaseActivity {
     }
 
     // ---------- the lectures drawer under the video ----------
+    private LinearLayout webQualityRow;
+    private android.widget.HorizontalScrollView webQualityBar;
+    private TextView encryptedPill;
+    private boolean isPlayer2Ui = false;
     private LinearLayout drawerHandle, drawerBody;
     private TextView drawerLabel;
     private ImageView drawerChevron;
@@ -954,6 +978,62 @@ public class PlayerActivity extends BaseActivity {
         return bestIdx;
     }
 
+    private void setPlayer2EncryptedBadge(boolean active, boolean encrypted) {
+        isPlayer2Ui = active;
+        if (encryptedPill != null) {
+            encryptedPill.setVisibility(active && encrypted ? View.VISIBLE : View.GONE);
+        }
+        applyLayout();
+    }
+
+    private void renderWebQualityBar(Models.StreamBundle bundle, int selectedIdx) {
+        if (webQualityBar == null || webQualityRow == null) return;
+        webQualityRow.removeAllViews();
+        if (bundle == null || bundle.streams == null || bundle.streams.size() <= 1) {
+            webQualityBar.setVisibility(View.GONE);
+            return;
+        }
+        boolean darkUi = UI.dark(this);
+        int softBg = darkUi ? 0xFF2A232A : 0xFFE6DDE6;
+        int textCol = darkUi ? 0xFFF5EFF4 : 0xFF1B161B;
+        int mutedCol = darkUi ? 0xFFA69BA4 : 0xFF665B65;
+        int primaryCol = 0xFFE53950;
+
+        TextView lbl = UI.tv(this, "Quality:", 12, true, mutedCol);
+        LinearLayout.LayoutParams lpLbl = new LinearLayout.LayoutParams(-2, -2);
+        lpLbl.setMargins(0, 0, UI.dp(this, 8), 0);
+        webQualityRow.addView(lbl, lpLbl);
+
+        for (int i = 0; i < bundle.streams.size(); i++) {
+            final int idx = i;
+            Models.StreamOption o = bundle.streams.get(i);
+            String shortLbl = (o.label == null || o.label.isEmpty()) ? "HD" : o.label;
+            boolean active = (i == selectedIdx);
+            TextView pill = UI.tv(this, shortLbl, 12, true, active ? Color.WHITE : textCol);
+            pill.setPadding(UI.dp(this, 12), UI.dp(this, 6), UI.dp(this, 12), UI.dp(this, 6));
+            pill.setBackground(UI.box(active ? primaryCol : softBg, UI.dp(this, 10), 0, 0));
+            pill.setForeground(UI.rippleOver(this, UI.dp(this, 10)));
+            pill.setOnClickListener(v -> {
+                if (player == null || currentStreamBundle == null || idx < 0 || idx >= currentStreamBundle.streams.size()) return;
+                if (idx == currentStreamIdx) return;
+                currentStreamIdx = idx;
+                Models.StreamOption picked = currentStreamBundle.streams.get(idx);
+                long posMs = Math.max(0L, player.getCurrentPosition());
+                boolean playNow = player.getPlayWhenReady();
+                player.setMediaSource(buildStreamMediaSource(picked, currentStreamBundle.audioUrl), posMs);
+                player.prepare();
+                player.setPlayWhenReady(playNow);
+                bindStreamQualitiesToControls(currentStreamBundle, idx);
+            });
+            Motion.press(pill);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
+            plp.setMargins(0, 0, UI.dp(this, 8), 0);
+            webQualityRow.addView(pill, plp);
+        }
+        boolean full = fullscreen || landscape();
+        webQualityBar.setVisibility(!full && isPlayer2Ui ? View.VISIBLE : View.GONE);
+    }
+
     private void bindStreamQualitiesToControls(Models.StreamBundle bundle, int selectedIdx) {
         if (ytControls == null || bundle == null || bundle.streams == null) return;
         int n = bundle.streams.size();
@@ -975,7 +1055,9 @@ public class PlayerActivity extends BaseActivity {
             player.setMediaSource(buildStreamMediaSource(picked, currentStreamBundle.audioUrl), posMs);
             player.prepare();
             player.setPlayWhenReady(playNow);
+            renderWebQualityBar(currentStreamBundle, idx);
         });
+        renderWebQualityBar(bundle, selectedIdx);
     }
 
     private void scheduleStreamRefresh(long expiresAtMs) {
@@ -1028,6 +1110,11 @@ public class PlayerActivity extends BaseActivity {
         streamHttpFactory = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
                 .setUserAgent(ua);
+        Map<String, String> cfHdrs = cfWorkerHeaders(firstUrl);
+        if (cfHdrs.isEmpty() && bundle.audioUrl != null) cfHdrs = cfWorkerHeaders(bundle.audioUrl);
+        if (!cfHdrs.isEmpty()) {
+            streamHttpFactory.setDefaultRequestProperties(cfHdrs);
+        }
         player = new ExoPlayer.Builder(this)
                 .setLoadControl(buildLowRamLoadControl())
                 .build();
@@ -1085,6 +1172,9 @@ public class PlayerActivity extends BaseActivity {
         ytControls.setOnEnded(this::onVideoEnded);
         ytControls.setNeighbours(index > 0, index < ids.length - 1, () -> switchTo(index - 1), () -> switchTo(index + 1));
         ytControls.setOnPlaylist(ids.length > 1 ? this::showPlaylistPanel : null);
+        boolean cfEnc = (firstUrl != null && firstUrl.contains("/s?t=v1."))
+                || (bundle.audioUrl != null && bundle.audioUrl.contains("/s?t=v1."));
+        setPlayer2EncryptedBadge(true, cfEnc);
         bindStreamQualitiesToControls(bundle, currentStreamIdx);
         if (lectureId < 0) {
             ytControls.setOnCopyStreamUrl(this::copyActiveStreamUrl);
@@ -1109,8 +1199,32 @@ public class PlayerActivity extends BaseActivity {
     }
 
     // ---------- ExoPlayer ----------
+    private static Map<String, String> cfWorkerHeaders(String url) {
+        if (url == null || (!url.contains("/s?t=v1.") && !url.contains(".workers.dev/"))) {
+            return java.util.Collections.emptyMap();
+        }
+        try {
+            android.net.Uri u = android.net.Uri.parse(url);
+            String scheme = u.getScheme();
+            String host = u.getHost();
+            if (scheme != null && host != null && !host.isEmpty()) {
+                String origin = scheme + "://" + host;
+                Map<String, String> m = new java.util.HashMap<>();
+                m.put("Origin", origin);
+                m.put("Referer", origin + "/");
+                return m;
+            }
+        } catch (Exception ignored) { }
+        return java.util.Collections.emptyMap();
+    }
+
     private void startExo(Models.PlaySource src) {
-        Map<String, String> headers = src.headers;
+        Map<String, String> headers = new java.util.HashMap<>();
+        if (src.headers != null) headers.putAll(src.headers);
+        Map<String, String> cfHdrs = cfWorkerHeaders(src.url);
+        for (Map.Entry<String, String> e : cfHdrs.entrySet()) {
+            if (!headers.containsKey(e.getKey())) headers.put(e.getKey(), e.getValue());
+        }
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
                 .setDefaultRequestProperties(headers);
@@ -1139,6 +1253,7 @@ public class PlayerActivity extends BaseActivity {
                 }
             }
         });
+        setPlayer2EncryptedBadge(true, src.url != null && src.url.contains("/s?t=v1."));
         PlayerView pv = new PlayerView(this);
         pv.setPlayer(player);
         pv.setUseController(false);
@@ -1294,6 +1409,10 @@ public class PlayerActivity extends BaseActivity {
         boolean full = fullscreen || landscape();
         if (!full && panel != null) closePlaylistPanel();
         if (ytControls != null) ytControls.refreshOrientation();
+        if (webQualityBar != null) {
+            boolean hasMultiQ = currentStreamBundle != null && currentStreamBundle.streams != null && currentStreamBundle.streams.size() > 1;
+            webQualityBar.setVisibility(!full && isPlayer2Ui && hasMultiQ ? View.VISIBLE : View.GONE);
+        }
         info.setVisibility(full ? View.GONE : View.VISIBLE);
         drawerHandle.setVisibility(full ? View.GONE : View.VISIBLE);
         drawerBody.setVisibility(!full && drawerOpen ? View.VISIBLE : View.GONE);

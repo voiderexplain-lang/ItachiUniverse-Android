@@ -359,6 +359,14 @@ object PrivateDownloads {
                 val ua = if (current.contains("googlevideo.com", ignoreCase = true)) YouTubeExtractor.activeUa() else CHROME_UA
                 setRequestProperty("User-Agent", ua)
                 setRequestProperty("Accept", "*/*")
+                if (current.contains("/s?t=v1.", ignoreCase = true) || current.contains(".workers.dev/", ignoreCase = true)) {
+                    try {
+                        val u = URL(current)
+                        val origin = "${u.protocol}://${u.host}"
+                        setRequestProperty("Origin", origin)
+                        setRequestProperty("Referer", "$origin/")
+                    } catch (_: Exception) { }
+                }
                 if (rangeStart > 0L) {
                     setRequestProperty("Range", "bytes=$rangeStart-")
                 }

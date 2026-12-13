@@ -246,6 +246,14 @@ public final class Downloads {
         File part = part(c, id);
         long have = part.exists() ? part.length() : 0;
         Request.Builder rb = new Request.Builder().url(url);
+        if (url != null && (url.contains("/s?t=v1.") || url.contains(".workers.dev/"))) {
+            try {
+                java.net.URL parsed = new java.net.URL(url);
+                String origin = parsed.getProtocol() + "://" + parsed.getHost();
+                rb.header("Origin", origin);
+                rb.header("Referer", origin + "/");
+            } catch (Exception ignored) { }
+        }
         if (headers != null) {
             for (Map.Entry<String, String> h : headers.entrySet()) rb.header(h.getKey(), h.getValue());
         }
