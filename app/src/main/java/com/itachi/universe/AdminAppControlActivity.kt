@@ -120,6 +120,8 @@ class AdminAppControlActivity : BaseActivity() {
         var enablePlayer2 by remember { mutableStateOf(true) }
         var defaultPlayerMode by remember { mutableStateOf("ask") }
         var forcePlayerMode by remember { mutableStateOf(false) }
+        var cfEncryptLectures by remember { mutableStateOf(true) }
+        var cfEncryptDownloader by remember { mutableStateOf(true) }
 
         // Downloads & Features
         var enableDownloader by remember { mutableStateOf(true) }
@@ -157,6 +159,8 @@ class AdminAppControlActivity : BaseActivity() {
             enablePlayer2 = b("enable_player2", true)
             defaultPlayerMode = s("default_player_mode", "ask")
             forcePlayerMode = b("force_player_mode", false)
+            cfEncryptLectures = b("cf_encrypt_lectures", true)
+            cfEncryptDownloader = b("cf_encrypt_downloader", true)
 
             enableDownloader = b("enable_downloader", true)
             enableLectureDl = b("enable_lecture_downloads", true)
@@ -211,6 +215,8 @@ class AdminAppControlActivity : BaseActivity() {
             obj.addProperty("enable_player2", enablePlayer2)
             obj.addProperty("default_player_mode", defaultPlayerMode)
             obj.addProperty("force_player_mode", forcePlayerMode)
+            obj.addProperty("cf_encrypt_lectures", cfEncryptLectures)
+            obj.addProperty("cf_encrypt_downloader", cfEncryptDownloader)
 
             obj.addProperty("enable_downloader", enableDownloader)
             obj.addProperty("enable_lecture_downloads", enableLectureDl)
@@ -405,6 +411,22 @@ class AdminAppControlActivity : BaseActivity() {
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
+                                }
+                            }
+
+                            item { SectionTitle("Cloudflare Link Encryption (AES-256-GCM)") }
+                            item {
+                                ControlCard {
+                                    ToggleRow(
+                                        "Encrypt Lecture Video Links",
+                                        "Routes lecture streams through Cloudflare Worker AES-256-GCM tokens (hides raw URLs)",
+                                        cfEncryptLectures,
+                                    ) { cfEncryptLectures = it }
+                                    ToggleRow(
+                                        "Encrypt Downloader Links (Play & Download)",
+                                        "Wraps Downloader MP4/M4A stream & download links with Cloudflare AES-256-GCM tokens",
+                                        cfEncryptDownloader,
+                                    ) { cfEncryptDownloader = it }
                                 }
                             }
 
