@@ -41,8 +41,17 @@ class LauncherActivity : BaseActivity() {
 
     private fun go(premium: Boolean) {
         Access.premium = premium
-        val home = premium || Api.hasAdminSession()   // an unlocked admin never goes back to the welcome screen
-        startActivity(Intent(this, if (home) HomeActivity::class.java else WelcomeActivity::class.java))
-        finish()
+        RemoteConfig.refreshAsync(this, force = true) {
+            if (isFinishing || isDestroyed) return@refreshAsync
+            val shellUrl = RemoteConfig.webShellUrl()
+            if (RemoteConfig.webShellEnabled() && shellUrl.startsWith("http")) {
+                startActivity(Intent(this, WebShellActivity::class.java).putExtra("url", shellUrl))
+                finish()
+                return@refreshAsync
+            }
+            val home = premium || Api.hasAdminSession()   // an unlocked admin never goes back to the welcome screen
+            startActivity(Intent(this, if (home) HomeActivity::class.java else WelcomeActivity::class.java))
+            finish()
+        }
     }
 }

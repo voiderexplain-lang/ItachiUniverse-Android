@@ -140,6 +140,8 @@ class AdminAppControlActivity : BaseActivity() {
         var updateTitle by remember { mutableStateOf("Update Available") }
         var updateMessage by remember { mutableStateOf("A new version of the app is required to continue.") }
         var updateUrl by remember { mutableStateOf("") }
+        var webShellEnabled by remember { mutableStateOf(false) }
+        var webShellUrl by remember { mutableStateOf("") }
 
         // Links
         var adminTgUrl by remember { mutableStateOf(BaseActivity.ADMIN_TELEGRAM_URL) }
@@ -177,6 +179,8 @@ class AdminAppControlActivity : BaseActivity() {
             updateTitle = s("update_title", "Update Available")
             updateMessage = s("update_message", "A new version of the app is required to continue.")
             updateUrl = s("update_url", "")
+            webShellEnabled = b("web_shell_enabled", false)
+            webShellUrl = s("web_shell_url", "")
 
             adminTgUrl = s("admin_telegram_url", BaseActivity.ADMIN_TELEGRAM_URL)
             shopBot = s("shop_bot", BaseActivity.SHOP_BOT)
@@ -233,6 +237,8 @@ class AdminAppControlActivity : BaseActivity() {
             obj.addProperty("update_title", updateTitle.trim())
             obj.addProperty("update_message", updateMessage.trim())
             obj.addProperty("update_url", updateUrl.trim())
+            obj.addProperty("web_shell_enabled", webShellEnabled)
+            obj.addProperty("web_shell_url", webShellUrl.trim())
 
             obj.addProperty("admin_telegram_url", adminTgUrl.trim())
             obj.addProperty("shop_bot", shopBot.trim())
@@ -587,6 +593,24 @@ class AdminAppControlActivity : BaseActivity() {
                         }
 
                         else -> {
+                            item { SectionTitle("Hybrid Live Web Shell (Zero-APK Updates)") }
+                            item {
+                                ControlCard {
+                                    ToggleRow(
+                                        "Enable Hybrid Live Web Shell",
+                                        "Loads your Cloudflare Pages web UI inside the app while keeping native ExoPlayer & Private Downloads",
+                                        webShellEnabled,
+                                    ) { webShellEnabled = it }
+                                    OutlinedTextField(
+                                        value = webShellUrl,
+                                        onValueChange = { webShellUrl = it },
+                                        label = { Text("Web App URL (e.g. https://your-site.pages.dev)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+
                             item { SectionTitle("Maintenance Lock") }
                             item {
                                 ControlCard {

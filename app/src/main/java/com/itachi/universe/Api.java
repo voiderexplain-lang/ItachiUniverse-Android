@@ -107,6 +107,24 @@ public final class Api {
     // ---------- student (premium) session ----------
     public static boolean hasPremiumToken() { return premiumToken != null; }
 
+    public static String rawPremiumToken() { return premiumToken; }
+
+    public static String rawAdminToken() { return adminToken; }
+
+    public static void syncTokensFromWeb(String prem, String adm) {
+        if (prefs == null) return;
+        SharedPreferences.Editor ed = prefs.edit();
+        if (prem != null && !prem.trim().isEmpty()) {
+            premiumToken = prem.trim();
+            ed.putString("premium_token", premiumToken);
+        }
+        if (adm != null && !adm.trim().isEmpty()) {
+            adminToken = adm.trim();
+            ed.putString("admin_token", adminToken);
+        }
+        ed.apply();
+    }
+
     public static Map<String, String> authHeaders() {
         if (premiumToken == null) return Collections.emptyMap();
         Map<String, String> m = new HashMap<>();
