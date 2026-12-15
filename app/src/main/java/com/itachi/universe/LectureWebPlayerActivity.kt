@@ -165,7 +165,7 @@ class LectureWebPlayerActivity : BaseActivity() {
                                         label = lbl,
                                         url = st.url,
                                         kind = st.kind ?: "video",
-                                        hasAudio = st.hasAudio,
+                                        hasAudio = !st.kind.equals("video", ignoreCase = true),
                                     )
                                 )
                             }
