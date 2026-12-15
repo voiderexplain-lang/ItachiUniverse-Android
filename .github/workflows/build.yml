@@ -23,9 +23,22 @@ jobs:
         with:
           gradle-version: "8.7"
 
+      - name: Decode release keystore
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > app/itachi-release.jks
+            echo "Release keystore decoded successfully"
+          else
+            echo "Warning: RELEASE_KEYSTORE_B64 secret is empty, falling back to debug.keystore"
+          fi
+
       - name: Build release APK
         env:
           RUN_NUMBER: ${{ github.run_number }}
+          RELEASE_STORE_PASS: ${{ secrets.RELEASE_STORE_PASS }}
+          RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
         run: gradle assembleRelease --no-daemon
 
       - name: Publish test build (pre-release, hidden from the in-app updater)
