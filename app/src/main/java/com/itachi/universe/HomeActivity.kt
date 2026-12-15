@@ -450,7 +450,7 @@ class HomeActivity : BaseActivity() {
         val scaleName = scaleOptions.minByOrNull { kotlin.math.abs(it.second - scaleVal) }?.first ?: "Default (100%)"
         val allowP2 = RemoteConfig.enablePlayer2()
         val p1Label = RemoteConfig.text("player1_name", "Player 1 • Standard")
-        val p2Label = RemoteConfig.text("player2_name", "Player 2 • HD Stream Player")
+        val p2Label = RemoteConfig.text("player2_name", "Default HD Video Player")
         val playerName = when {
             !allowP2 -> "$p1Label (Managed by Admin)"
             playerPref == "default" -> p1Label

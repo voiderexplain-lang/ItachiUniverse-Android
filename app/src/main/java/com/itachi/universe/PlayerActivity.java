@@ -288,7 +288,7 @@ public class PlayerActivity extends BaseActivity {
         titleView = UI.tv(this, title, 20, true, UI.text(this));
         titleView.setTypeface(displayFont());
         info.addView(titleView);
-        encryptedPill = UI.tv(this, "\uD83D\uDD12 Encrypted Cloudflare Stream", 11, true, 0xFF18B89A);
+        encryptedPill = UI.tv(this, "HD Video Player", 11, true, 0xFF18B89A);
         encryptedPill.setBackground(UI.box(0x2818B89A, UI.dp(this, 50), 0x5518B89A, Math.max(1, UI.dp(this, 1))));
         encryptedPill.setPadding(UI.dp(this, 10), UI.dp(this, 4), UI.dp(this, 10), UI.dp(this, 4));
         encryptedPill.setVisibility(View.GONE);
@@ -872,7 +872,7 @@ public class PlayerActivity extends BaseActivity {
                 } else if (bundle != null && "stream".equals(bundle.kind)) {
                     startExo(new Models.PlaySource(Api.baseUrl() + "/media/" + lectureId + "/video", Api.authHeaders()));
                 } else {
-                    showPlayerError("Could not load HD stream right now. Tap Try again or switch to Player 1.", true);
+                    showPlayerError("Could not load video right now. Tap Try again or switch player.", true);
                 }
             }
             @Override public void onError(Api.ApiException e) {
@@ -943,13 +943,13 @@ public class PlayerActivity extends BaseActivity {
             if (u != null && !u.isEmpty()) activeUrl = u;
         }
         if (activeUrl == null || activeUrl.isEmpty()) {
-            toast("Stream URL not available.");
+            toast("Video link not available.");
             return;
         }
         android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (cm != null) {
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("Stream URL", activeUrl));
-            toast("Stream URL copied!");
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Video Link", activeUrl));
+            toast("Link copied!");
         }
     }
 
@@ -1193,7 +1193,7 @@ public class PlayerActivity extends BaseActivity {
                     streamErrorRetries++;
                     refreshStreamsBeforeExpiry();
                 } else {
-                    showPlayerError("Stream playback failed (" + error.getErrorCodeName() + "). Tap Try again.", lectureId >= 0);
+                    showPlayerError("Video playback failed (" + error.getErrorCodeName() + "). Tap Try again.", lectureId >= 0);
                 }
             }
         });

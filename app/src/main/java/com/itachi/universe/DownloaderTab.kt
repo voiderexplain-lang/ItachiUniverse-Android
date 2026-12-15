@@ -251,7 +251,7 @@ private fun openInAppPlayer(
     val i = Intent(ctx, PlayerActivity::class.java)
     i.putExtra("id", -1)
     i.putExtra("direct_url", streamUrl)
-    i.putExtra("title", title.ifEmpty { "Stream Video" })
+    i.putExtra("title", title.ifEmpty { "Play Video" })
     i.putExtra("subtitle", subtitle)
     if (audioUrl.isNotEmpty()) {
         i.putExtra("stream_audio_url", audioUrl)
@@ -505,7 +505,7 @@ fun DownloaderPage(activity: BaseActivity) {
                         if (d.has("qualities") && d.get("qualities").isJsonArray) d.getAsJsonArray("qualities") else null,
                     ).filter { it.playableUrl().isNotEmpty() }
                     if (list.isEmpty()) {
-                        errorMsg = "No downloadable file or playable stream found for this link."
+                        errorMsg = "No downloadable or playable video found for this link."
                     } else {
                         val ext = Models.str(d, "file_ext").ifEmpty { list[0].ext }
                         val mType = inferMediaType(Models.str(d, "media_type"), ext)
@@ -1211,7 +1211,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                             onClick = {
                                                 copyToClipboard(
                                                     ctx,
-                                                    "Original Stream URL",
+                                                    "Direct Link",
                                                     chosen.directUrl.ifEmpty { chosen.streamUrl },
                                                 )
                                             },
@@ -1220,7 +1220,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                             modifier = Modifier.weight(1.15f),
                                         ) {
                                             Text(
-                                                "Stream URL",
+                                                "Video Link",
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
@@ -1239,7 +1239,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Text(
-                                            if (alreadySaved) "Saved in Playlist ✓ (Tap to Update)" else "+ Save Stream URL (Watch Later Without Downloading)",
+                                            if (alreadySaved) "Saved in Playlist ✓ (Tap to Update)" else "+ Save Link (Watch Later)",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -1389,13 +1389,13 @@ fun DownloaderPage(activity: BaseActivity) {
                                     MIcon(R.drawable.m_play, cs.onSurfaceVariant, 34.dp)
                                     Spacer(Modifier.height(10.dp))
                                     Text(
-                                        "No saved stream URLs yet",
+                                        "No saved links yet",
                                         color = cs.onSurface,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Text(
-                                        "Check any video link and tap 'Save Stream URL' to watch anytime without downloading.",
+                                        "Check any link and tap 'Save Link' to watch anytime without downloading.",
                                         color = cs.onSurfaceVariant,
                                         fontSize = 12.5.sp,
                                         modifier = Modifier.padding(top = 4.dp),
@@ -1538,7 +1538,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                         }
                                         OutlinedButton(
                                             onClick = {
-                                                copyToClipboard(ctx, "Original Stream URL", item.directUrl.ifEmpty { item.streamUrl })
+                                                copyToClipboard(ctx, "Direct Link", item.directUrl.ifEmpty { item.streamUrl })
                                             },
                                             shape = RoundedCornerShape(11.dp),
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
@@ -1640,7 +1640,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 "completed" -> "DOWNLOADED (PRIVATE)" +
                                                     if (task.totalBytes > 0L) " • ${formatBytes(task.totalBytes)}" else ""
                                                 "downloading" -> "DOWNLOADING" +
-                                                    if (task.expiresAtSec > 0L) " • Stream ${formatExpiry(rem)}" else ""
+                                                    if (task.expiresAtSec > 0L) " • Expires in ${formatExpiry(rem)}" else ""
                                                 "paused" -> "PAUSED"
                                                 else -> task.status.uppercase()
                                             }
@@ -1733,7 +1733,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                                         ctx,
                                                         playUrl,
                                                         task.title,
-                                                        if (isDone) "Offline Private • ${task.quality}" else "${task.quality} • ${task.site}",
+                                                        if (isDone) "Saved Offline • ${task.quality}" else "${task.quality} • ${task.site}",
                                                     )
                                                 },
                                                 shape = RoundedCornerShape(12.dp),
@@ -1789,12 +1789,12 @@ fun DownloaderPage(activity: BaseActivity) {
                                     if (isDone && allowCopyUrl && task.directUrl.isNotEmpty()) {
                                         Spacer(Modifier.height(6.dp))
                                         OutlinedButton(
-                                            onClick = { copyToClipboard(ctx, "Original Stream URL", task.directUrl) },
+                                            onClick = { copyToClipboard(ctx, "Direct Link", task.directUrl) },
                                             shape = RoundedCornerShape(12.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
-                                            Text("Copy Original Stream URL", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                            Text("Copy Direct Link", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
