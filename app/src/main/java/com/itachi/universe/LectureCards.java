@@ -255,26 +255,7 @@ public class LectureCards {
             launchWebPlayer(l);
             return;
         }
-        boolean allowP2 = RemoteConfig.enablePlayer2();
-        if (!allowP2) {
-            launchPlayer(l, "default");
-            return;
-        }
-        String serverMode = RemoteConfig.defaultPlayerMode();
-        if (RemoteConfig.forcePlayerMode() && ("default".equals(serverMode) || "stream".equals(serverMode))) {
-            launchPlayer(l, serverMode);
-            return;
-        }
-        String prefMode = UI.defaultPlayerMode(a);
-        if ("default".equals(prefMode) || "stream".equals(prefMode)) {
-            launchPlayer(l, prefMode);
-            return;
-        }
-        if ("default".equals(serverMode) || "stream".equals(serverMode)) {
-            launchPlayer(l, serverMode);
-            return;
-        }
-        // Default all course videos (YouTube, Stream, HLS) to Player 1 directly
+        // Always route course videos (YouTube, Stream, HLS) to Player 1 ("default")
         launchPlayer(l, "default");
     }
 

@@ -1216,7 +1216,7 @@ public class PlayerActivity extends BaseActivity {
         pv.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         videoHolder.addView(pv, new FrameLayout.LayoutParams(-1, -1));
 
-        ytControls = new YtControls(this, player, pv, title, lectureId >= 0, new YtControls.Host() {
+        ytControls = new YtControls(this, player, pv, title, "stream".equals(playerMode), new YtControls.Host() {
             @Override public boolean isFullscreen() { return fullscreen || landscape(); }
             @Override public void toggleFullscreen() { setFullscreen(!(fullscreen || landscape())); }
             @Override public void onBack() { getOnBackPressedDispatcher().onBackPressed(); }
@@ -1315,7 +1315,7 @@ public class PlayerActivity extends BaseActivity {
         pv.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
         pv.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         videoHolder.addView(pv, new FrameLayout.LayoutParams(-1, -1));
-        ytControls = new YtControls(this, player, pv, title, lectureId >= 0, new YtControls.Host() {
+        ytControls = new YtControls(this, player, pv, title, "stream".equals(playerMode), new YtControls.Host() {
             @Override public boolean isFullscreen() { return fullscreen || landscape(); }
             @Override public void toggleFullscreen() { setFullscreen(!(fullscreen || landscape())); }
             @Override public void onBack() { getOnBackPressedDispatcher().onBackPressed(); }

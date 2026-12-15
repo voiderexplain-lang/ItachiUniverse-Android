@@ -266,15 +266,44 @@ public final class Api {
         if (cached != null && exp != null && exp > now) {
             return cached;
         }
+        String prefKey = "source_cache_" + lectureId + "_" + kind;
+        if (prefs != null) {
+            String raw = prefs.getString(prefKey, null);
+            if (raw != null && !raw.isEmpty()) {
+                try {
+                    JsonObject obj = JsonParser.parseString(raw).getAsJsonObject();
+                    long pExp = obj.has("exp") ? obj.get("exp").getAsLong() : 0L;
+                    if (pExp > now + 60_000L && obj.has("url")) {
+                        String u = obj.get("url").getAsString();
+                        boolean useAuth = obj.has("auth") && obj.get("auth").getAsBoolean();
+                        Models.PlaySource disk = new Models.PlaySource(u, useAuth ? authHeaders() : Collections.emptyMap());
+                        sourceMemCache.put(cKey, disk);
+                        sourceMemExp.put(cKey, pExp);
+                        return disk;
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
         JsonObject data = call("GET", "/play/" + lectureId + "/" + kind, null).getAsJsonObject();
         Models.PlaySource out;
+        boolean useAuth = false;
         if (data.has("kind") && "link".equals(data.get("kind").getAsString())) {
             out = new Models.PlaySource(data.get("url").getAsString(), Collections.emptyMap());
         } else {
             out = new Models.PlaySource(baseUrl + "/media/" + lectureId + "/" + kind, authHeaders());
+            useAuth = true;
         }
+        long ttlMs = (out.url != null && out.url.contains("/tg/stream")) ? 90 * 60_000L : 25 * 60_000L;
+        long expAt = now + ttlMs;
         sourceMemCache.put(cKey, out);
-        sourceMemExp.put(cKey, now + 20 * 60_000L);
+        sourceMemExp.put(cKey, expAt);
+        if (prefs != null && out.url != null && !out.url.isEmpty()) {
+            JsonObject save = new JsonObject();
+            save.addProperty("url", out.url);
+            save.addProperty("auth", useAuth);
+            save.addProperty("exp", expAt);
+            prefs.edit().putString(prefKey, save.toString()).apply();
+        }
         return out;
     }
 
