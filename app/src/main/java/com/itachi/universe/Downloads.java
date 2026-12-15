@@ -8,8 +8,6 @@ import android.os.Looper;
 
 import androidx.core.content.ContextCompat;
 
-import com.yausername.youtubedl_android.YoutubeDL;
-import com.yausername.youtubedl_android.YoutubeDLRequest;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -52,7 +50,6 @@ public final class Downloads {
     private static final Map<Integer, Integer> progress = new ConcurrentHashMap<>();   // id -> 0..100
     private static final Map<Integer, long[]> stats = new ConcurrentHashMap<>();   // id -> {done, total, bytes/sec}
     private static final Map<Integer, AtomicBoolean> cancels = new ConcurrentHashMap<>();
-    private static final Map<Integer, String> ytProcesses = new ConcurrentHashMap<>();
     private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     public static void addListener(Runnable r) { listeners.add(r); }
@@ -174,71 +171,10 @@ public final class Downloads {
     public static void cancel(int id) {
         AtomicBoolean f = cancels.get(id);
         if (f != null) f.set(true);
-        String processId = ytProcesses.get(id);
-        if (processId != null) {
-            try { YoutubeDL.getInstance().destroyProcessById(processId); }
-            catch (Exception ignored) { }
-        }
     }
 
-    private static void runYtDlpAttempt(File d, int id, String prefix, String url, String formatExpr, String extractorArgs, AtomicBoolean cancel) throws Exception {
-        String processId = "itachi-youtube-" + id;
-        ytProcesses.put(id, processId);
-        YoutubeDLRequest request = new YoutubeDLRequest(url);
-        request.addOption("--no-playlist");
-        request.addOption("--no-part");
-        request.addOption("--no-mtime");
-        request.addOption("--no-warnings");
-        if (extractorArgs != null && !extractorArgs.isEmpty()) {
-            request.addOption("--extractor-args", extractorArgs);
-        }
-        request.addOption("-f", formatExpr);
-        request.addOption("-o", new File(d, prefix + ".%(ext)s").getAbsolutePath());
-        try {
-            YoutubeDL.getInstance().execute(request, processId, (percent, etaSeconds, line) -> {
-                if (cancel.get()) {
-                    try { YoutubeDL.getInstance().destroyProcessById(processId); }
-                    catch (Exception ignored) { }
-                    return kotlin.Unit.INSTANCE;
-                }
-                int p = Math.max(0, Math.min(99, Math.round(percent)));
-                progress.put(id, p);
-                ping();
-                return kotlin.Unit.INSTANCE;
-            });
-        } finally {
-            ytProcesses.remove(id);
-        }
-    }
-
-    /** yt-dlp fallback if backend direct stream URL is unavailable; uses flexible format selectors to avoid format-list errors. */
     private static void downloadYoutube(Context c, int id, String url, AtomicBoolean cancel) throws Exception {
-        File d = dir(c);
-        String prefix = "yt" + id;
-        File[] stale = d.listFiles((parent, name) -> name.startsWith(prefix + "."));
-        if (stale != null) for (File f : stale) f.delete();
-
-        Exception firstErr = null;
-        try {
-            runYtDlpAttempt(d, id, prefix, url, "b[ext=mp4]/b/best", "youtube:player_client=android,web", cancel);
-        } catch (Exception e) {
-            if (cancel.get()) throw new IOException("cancelled");
-            firstErr = e;
-            File[] retryStale = d.listFiles((parent, name) -> name.startsWith(prefix + "."));
-            if (retryStale != null) for (File f : retryStale) f.delete();
-            try {
-                runYtDlpAttempt(d, id, prefix, url, "b/bv*+ba/bv*/best", null, cancel);
-            } catch (Exception e2) {
-                throw firstErr;
-            }
-        }
-        if (cancel.get()) throw new IOException("cancelled");
-
-        File[] outputs = d.listFiles((parent, name) -> name.startsWith(prefix + ".") && !name.endsWith(".part"));
-        if (outputs == null || outputs.length == 0 || outputs[0].length() == 0)
-            throw new IOException("Could not download this video. Please try again.");
-        File output = outputs[0];
-        if (!output.renameTo(file(c, id))) throw new IOException("Could not move the downloaded video into private storage.");
+        throw new IOException("Direct stream URL unavailable for this video. Please retry.");
     }
 
     private static void downloadDirectHttp(Context c, int id, String url, Map<String, String> headers, AtomicBoolean cancel) throws Exception {
