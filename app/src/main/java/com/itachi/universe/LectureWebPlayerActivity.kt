@@ -289,9 +289,16 @@ class LectureWebPlayerActivity : BaseActivity() {
                         factory = { ctx ->
                             WebView(ctx).apply {
                                 webViewRef = this
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
                                 setBackgroundColor(AndroidColor.BLACK)
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
+                                settings.allowContentAccess = true
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
                                 settings.mediaPlaybackRequiresUserGesture = false
                                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                                 webViewClient = WebViewClient()
@@ -497,19 +504,21 @@ class LectureWebPlayerActivity : BaseActivity() {
             <html>
             <head>
               <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-              <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
               <style>
                 html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
-                video{width:100%;height:100%;object-fit:contain;background:#000;}
+                video{width:100%;height:100%;display:block;object-fit:contain;background:#000;}
+                #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#fff;font-family:sans-serif;font-size:13px;text-align:center;padding:16px;background:rgba(0,0,0,0.75);}
               </style>
             </head>
             <body>
-              <video id="v" controls playsinline autoplay controlsList="nodownload"></video>
+              <video id="v" controls playsinline autoplay preload="auto" controlsList="nodownload"></video>
+              <div id="err"></div>
               ${if (audioUrl.isNotBlank()) "<audio id=\"a\" preload=\"auto\"></audio>" else ""}
               <script>
                 (function(){
                   var v = document.getElementById('v');
                   var a = document.getElementById('a');
+                  var err = document.getElementById('err');
                   var u = $safeUrl;
                   var au = $safeAudio;
                   var spd = $speed;
@@ -518,14 +527,36 @@ class LectureWebPlayerActivity : BaseActivity() {
                     v.playbackRate = s;
                     if (a) a.playbackRate = s;
                   };
-                  if ($isHls && window.Hls && Hls.isSupported()) {
-                    var h = new Hls({maxBufferLength:25,maxMaxBufferLength:50});
-                    h.loadSource(u);
-                    h.attachMedia(v);
-                    h.on(Hls.Events.MANIFEST_PARSED, function(){ v.playbackRate = spd; v.play().catch(function(){}); });
-                  } else {
+                  function playDirect(){
                     v.src = u;
-                    v.addEventListener('loadedmetadata', function(){ v.playbackRate = spd; v.play().catch(function(){}); }, {once:true});
+                    v.load();
+                    v.addEventListener('loadedmetadata', function(){
+                      v.playbackRate = spd;
+                      v.play().catch(function(){});
+                    }, {once:true});
+                  }
+                  v.addEventListener('error', function(){
+                    err.style.display = 'flex';
+                    err.textContent = 'Video failed to load. Try another quality below.';
+                  });
+                  if ($isHls) {
+                    var sc = document.createElement('script');
+                    sc.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+                    sc.onload = function(){
+                      if (window.Hls && Hls.isSupported()) {
+                        var h = new Hls({maxBufferLength:25,maxMaxBufferLength:50});
+                        h.loadSource(u);
+                        h.attachMedia(v);
+                        h.on(Hls.Events.MANIFEST_PARSED, function(){ v.playbackRate = spd; v.play().catch(function(){}); });
+                        h.on(Hls.Events.ERROR, function(_, d){ if(d && d.fatal) playDirect(); });
+                      } else {
+                        playDirect();
+                      }
+                    };
+                    sc.onerror = playDirect;
+                    document.head.appendChild(sc);
+                  } else {
+                    playDirect();
                   }
                   if (a && au) {
                     a.src = au;
