@@ -83,19 +83,19 @@ class WebShellActivity : BaseActivity() {
         errorOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(UI.dp(this@WebShellActivity, 24), UI.dp(this@WebShellActivity, 24), UI.dp(this@WebShellActivity, 24), UI.dp(this@WebShellActivity, 24))
+            setPadding(UI.dp(this@WebShellActivity, 24f), UI.dp(this@WebShellActivity, 24f), UI.dp(this@WebShellActivity, 24f), UI.dp(this@WebShellActivity, 24f))
             setBackgroundColor(if (dark) 0xFF0C0A0C.toInt() else 0xFFF6F3F6.toInt())
             visibility = View.GONE
         }
-        errorText = UI.tv(this, "Could not load live app UI. Check your internet connection.", 14, false, UI.text(this))
+        errorText = UI.tv(this, "Could not load live app UI. Check your internet connection.", 14f, false, UI.text(this))
         errorText.gravity = Gravity.CENTER
         errorOverlay.addView(errorText)
         errorOverlay.addView(UI.space(this, 16))
 
-        val retryBtn = UI.tv(this, "Retry", 14, true, 0xFFFFFFFF.toInt()).apply {
+        val retryBtn = UI.tv(this, "Retry", 14f, true, 0xFFFFFFFF.toInt()).apply {
             gravity = Gravity.CENTER
-            setPadding(UI.dp(this@WebShellActivity, 24), UI.dp(this@WebShellActivity, 11), UI.dp(this@WebShellActivity, 24), UI.dp(this@WebShellActivity, 11))
-            background = UI.box(0xFFE53950.toInt(), UI.dp(this@WebShellActivity, 20), 0, 0)
+            setPadding(UI.dp(this@WebShellActivity, 24f), UI.dp(this@WebShellActivity, 11f), UI.dp(this@WebShellActivity, 24f), UI.dp(this@WebShellActivity, 11f))
+            background = UI.box(0xFFE53950.toInt(), UI.dp(this@WebShellActivity, 20f).toFloat(), 0, 0)
             setOnClickListener {
                 errorOverlay.visibility = View.GONE
                 webView.reload()
@@ -106,16 +106,16 @@ class WebShellActivity : BaseActivity() {
 
         val offlineBtn = UI.tv(this, "Open Offline Downloads", 13.5f, true, UI.text(this)).apply {
             gravity = Gravity.CENTER
-            setPadding(UI.dp(this@WebShellActivity, 20), UI.dp(this@WebShellActivity, 10), UI.dp(this@WebShellActivity, 20), UI.dp(this@WebShellActivity, 10))
-            background = UI.box(if (dark) 0xFF1F1A1F.toInt() else 0xFFEFE9EF.toInt(), UI.dp(this@WebShellActivity, 18), 0, 0)
+            setPadding(UI.dp(this@WebShellActivity, 20f), UI.dp(this@WebShellActivity, 10f), UI.dp(this@WebShellActivity, 20f), UI.dp(this@WebShellActivity, 10f))
+            background = UI.box(if (dark) 0xFF1F1A1F.toInt() else 0xFFEFE9EF.toInt(), UI.dp(this@WebShellActivity, 18f).toFloat(), 0, 0)
             setOnClickListener { startActivity(Intent(this@WebShellActivity, DownloadsActivity::class.java)) }
         }
         errorOverlay.addView(offlineBtn, LinearLayout.LayoutParams(-2, -2))
         errorOverlay.addView(UI.space(this, 10))
 
-        val nativeBtn = UI.tv(this, "Switch to Classic Native App", 13, true, UI.dim(this)).apply {
+        val nativeBtn = UI.tv(this, "Switch to Classic Native App", 13f, true, UI.dim(this)).apply {
             gravity = Gravity.CENTER
-            setPadding(UI.dp(this@WebShellActivity, 16), UI.dp(this@WebShellActivity, 8), UI.dp(this@WebShellActivity, 16), UI.dp(this@WebShellActivity, 8))
+            setPadding(UI.dp(this@WebShellActivity, 16f), UI.dp(this@WebShellActivity, 8f), UI.dp(this@WebShellActivity, 16f), UI.dp(this@WebShellActivity, 8f))
             setOnClickListener {
                 startActivity(Intent(this@WebShellActivity, HomeActivity::class.java))
                 finish()
@@ -157,7 +157,7 @@ class WebShellActivity : BaseActivity() {
         }
 
         root.addView(webView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(progressBar, FrameLayout.LayoutParams(-1, UI.dp(this, 3), Gravity.TOP))
+        root.addView(progressBar, FrameLayout.LayoutParams(-1, UI.dp(this, 3f), Gravity.TOP))
         root.addView(errorOverlay, FrameLayout.LayoutParams(-1, -1))
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
