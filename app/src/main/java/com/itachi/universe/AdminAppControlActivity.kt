@@ -141,6 +141,7 @@ class AdminAppControlActivity : BaseActivity() {
         var updateMessage by remember { mutableStateOf("A new version of the app is required to continue.") }
         var updateUrl by remember { mutableStateOf("") }
         var webShellEnabled by remember { mutableStateOf(false) }
+        var webLecturePlayerEnabled by remember { mutableStateOf(false) }
         var webShellUrl by remember { mutableStateOf("") }
 
         // Links
@@ -180,6 +181,7 @@ class AdminAppControlActivity : BaseActivity() {
             updateMessage = s("update_message", "A new version of the app is required to continue.")
             updateUrl = s("update_url", "")
             webShellEnabled = b("web_shell_enabled", false)
+            webLecturePlayerEnabled = b("web_lecture_player_enabled", false)
             webShellUrl = s("web_shell_url", "")
 
             adminTgUrl = s("admin_telegram_url", BaseActivity.ADMIN_TELEGRAM_URL)
@@ -238,6 +240,7 @@ class AdminAppControlActivity : BaseActivity() {
             obj.addProperty("update_message", updateMessage.trim())
             obj.addProperty("update_url", updateUrl.trim())
             obj.addProperty("web_shell_enabled", webShellEnabled)
+            obj.addProperty("web_lecture_player_enabled", webLecturePlayerEnabled)
             obj.addProperty("web_shell_url", webShellUrl.trim())
 
             obj.addProperty("admin_telegram_url", adminTgUrl.trim())
@@ -596,6 +599,11 @@ class AdminAppControlActivity : BaseActivity() {
                             item { SectionTitle("Hybrid Live Web Shell (Zero-APK Updates)") }
                             item {
                                 ControlCard {
+                                    ToggleRow(
+                                        "WebView Lecture Player (Test)",
+                                        "Opens HLS / stream lectures in a WebView player with browser controls & playlist below (Downloader stays native)",
+                                        webLecturePlayerEnabled,
+                                    ) { webLecturePlayerEnabled = it }
                                     ToggleRow(
                                         "Enable Hybrid Live Web Shell",
                                         "Loads your Cloudflare Pages web UI inside the app while keeping native ExoPlayer & Private Downloads",

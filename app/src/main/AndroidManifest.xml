@@ -44,6 +44,8 @@
         <activity android:name=".SubjectsActivity" android:exported="false" />
         <activity android:name=".UnitsActivity" android:exported="false" />
         <activity android:name=".LecturesActivity" android:exported="false" />
+        <activity android:name=".LectureWebPlayerActivity" android:exported="false" android:hardwareAccelerated="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <activity android:name=".PlayerActivity" android:exported="false" android:hardwareAccelerated="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <activity android:name=".PdfActivity" android:exported="false"

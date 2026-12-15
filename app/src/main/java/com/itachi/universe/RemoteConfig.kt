@@ -185,5 +185,6 @@ object RemoteConfig {
     @JvmStatic fun shopBot(): String = str("shop_bot", BaseActivity.SHOP_BOT)
 
     @JvmStatic fun webShellEnabled(): Boolean = bool("web_shell_enabled", false)
+    @JvmStatic fun webLecturePlayerEnabled(): Boolean = bool("web_lecture_player_enabled", false)
     @JvmStatic fun webShellUrl(): String = rawStr("web_shell_url", "").trim()
 }
