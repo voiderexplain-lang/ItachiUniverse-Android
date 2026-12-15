@@ -54,6 +54,7 @@ class WebShellActivity : BaseActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var shellUrl: String = ""
+    private var lastBackAt: Long = 0L
 
     companion object {
         private const val FILE_CHOOSER_REQ = 1011
@@ -269,6 +270,7 @@ class WebShellActivity : BaseActivity() {
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 injectNativePolish()
+                injectNativeSession()
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -329,10 +331,21 @@ class WebShellActivity : BaseActivity() {
             override fun handleOnBackPressed() {
                 if (customView != null) {
                     exitCustomView()
-                } else if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    finish()
+                    return
+                }
+                webView.evaluateJavascript("(function(){ return window.ItachiHandleBack ? window.ItachiHandleBack() : false; })()") { res ->
+                    if (res == "true") return@evaluateJavascript
+                    if (webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackAt < 2000L) {
+                            finish()
+                        } else {
+                            lastBackAt = now
+                            Toast.makeText(this@WebShellActivity, "Press back again to exit", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             }
         })
@@ -393,12 +406,15 @@ class WebShellActivity : BaseActivity() {
         val apiBase = jsEsc(Api.baseUrl() ?: "")
         val prem = jsEsc(Api.rawPremiumToken() ?: "")
         val adm = jsEsc(Api.rawAdminToken() ?: "")
+        val realDid = jsEsc(DeviceId.get(this) ?: "")
         val js = """
             (function(){
               try {
                 if ("$apiBase") localStorage.setItem("itachi_api_base", "$apiBase");
+                if ("$realDid") localStorage.setItem("itachi_web_device_id", "$realDid");
                 if ("$prem" && !localStorage.getItem("itachi_token")) localStorage.setItem("itachi_token", "$prem");
                 if ("$adm" && !localStorage.getItem("itachi_admin_token")) localStorage.setItem("itachi_admin_token", "$adm");
+                if (window.ItachiOnNativeSync) window.ItachiOnNativeSync("$realDid");
               } catch(e){}
             })();
         """.trimIndent()
@@ -443,6 +459,9 @@ class WebShellActivity : BaseActivity() {
     inner class NativeBridge {
         @JavascriptInterface
         fun isNative(): Boolean = true
+
+        @JavascriptInterface
+        fun deviceId(): String = DeviceId.get(this@WebShellActivity) ?: ""
 
         @JavascriptInterface
         fun versionCode(): Int = try {
@@ -491,6 +510,23 @@ class WebShellActivity : BaseActivity() {
         fun openDownloads() {
             runOnUiThread {
                 startActivity(Intent(this@WebShellActivity, DownloadsActivity::class.java))
+            }
+        }
+
+        @JavascriptInterface
+        fun openAdminScreen(screen: String?) {
+            val cls: Class<*> = when (screen?.lowercase()) {
+                "content" -> AdminContentActivity::class.java
+                "control" -> AdminAppControlActivity::class.java
+                "cookies" -> AdminCookiesActivity::class.java
+                "about" -> AdminAboutActivity::class.java
+                "study" -> AdminStudyActivity::class.java
+                "console" -> AdminConsoleActivity::class.java
+                "login" -> AdminLoginActivity::class.java
+                else -> AdminPanelActivity::class.java
+            }
+            runOnUiThread {
+                startActivity(Intent(this@WebShellActivity, cls))
             }
         }
 
