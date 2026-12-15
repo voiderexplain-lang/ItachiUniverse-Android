@@ -1,7 +1,10 @@
 package com.itachi.universe;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -119,16 +122,56 @@ public final class Updater {
                 .show();
     }
 
+    private static boolean hasInstallPermissionInManifest(Activity a) {
+        try {
+            PackageInfo pi = a.getPackageManager().getPackageInfo(a.getPackageName(), PackageManager.GET_PERMISSIONS);
+            if (pi.requestedPermissions != null) {
+                for (String p : pi.requestedPermissions) {
+                    if (Manifest.permission.REQUEST_INSTALL_PACKAGES.equals(p)) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private static void openDirectDownload(Activity a, Info info) {
+        try {
+            String target = (info != null && info.url != null && !info.url.isEmpty())
+                    ? info.url
+                    : ("https://github.com/" + BuildConfig.UPDATE_REPO + "/releases/latest");
+            GlassToast.show(a, "Downloading update in browser...");
+            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target)));
+        } catch (Exception e) {
+            openReleasePage(a);
+        }
+    }
+
     private static void download(Activity a, Info info) {
+        // Without REQUEST_INSTALL_PACKAGES (kept off to avoid Play Protect flags),
+        // open the direct APK download in the browser cleanly instead of crashing.
+        if (!hasInstallPermissionInManifest(a)) {
+            openDirectDownload(a, info);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
-            new GlassDialog.Builder(a)
-                    .setTitle("Allow installing updates")
-                    .setMessage("Android needs your permission once. Tap Open settings, turn on \"Allow from this source\", "
-                            + "then come back and tap Update again.")
-                    .setPositiveButton("Open settings", (d, w) -> a.startActivity(new Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))))
-                    .setNegativeButton("Cancel", null)
-                    .show();
+            try {
+                new GlassDialog.Builder(a)
+                        .setTitle("Allow installing updates")
+                        .setMessage("Android needs your permission once. Tap Open settings, turn on \"Allow from this source\", "
+                                + "then come back and tap Update again.")
+                        .setPositiveButton("Open settings", (d, w) -> {
+                            try {
+                                a.startActivity(new Intent(
+                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName())));
+                            } catch (Exception ex) {
+                                openDirectDownload(a, info);
+                            }
+                        })
+                        .setNegativeButton("Download in browser", (d, w) -> openDirectDownload(a, info))
+                        .show();
+            } catch (Exception e) {
+                openDirectDownload(a, info);
+            }
             return;
         }
 
