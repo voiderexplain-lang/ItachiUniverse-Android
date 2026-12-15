@@ -357,7 +357,16 @@ class LectureWebPlayerActivity : BaseActivity() {
                 }
 
                 if (loading) {
-                    CircularProgressIndicator(color = cs.primary)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = cs.primary)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Loading secure video...",
+                            color = androidx.compose.ui.graphics.Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 } else if (errorMsg.isNotBlank()) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

@@ -250,20 +250,73 @@ public final class Api {
         }
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, Models.StreamBundle> streamMemCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Models.PlaySource> sourceMemCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> sourceMemExp =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Asks the server where a lecture's video or PDF is. kind = "video" or "pdf". */
     public static Models.PlaySource playSource(int lectureId, String kind) throws ApiException {
-        JsonObject data = call("GET", "/play/" + lectureId + "/" + kind, null).getAsJsonObject();
-        if (data.has("kind") && "link".equals(data.get("kind").getAsString())) {
-            return new Models.PlaySource(data.get("url").getAsString(), Collections.emptyMap());
+        String cKey = lectureId + ":" + kind;
+        long now = System.currentTimeMillis();
+        Long exp = sourceMemExp.get(cKey);
+        Models.PlaySource cached = sourceMemCache.get(cKey);
+        if (cached != null && exp != null && exp > now) {
+            return cached;
         }
-        return new Models.PlaySource(baseUrl + "/media/" + lectureId + "/" + kind, authHeaders());
+        JsonObject data = call("GET", "/play/" + lectureId + "/" + kind, null).getAsJsonObject();
+        Models.PlaySource out;
+        if (data.has("kind") && "link".equals(data.get("kind").getAsString())) {
+            out = new Models.PlaySource(data.get("url").getAsString(), Collections.emptyMap());
+        } else {
+            out = new Models.PlaySource(baseUrl + "/media/" + lectureId + "/" + kind, authHeaders());
+        }
+        sourceMemCache.put(cKey, out);
+        sourceMemExp.put(cKey, now + 20 * 60_000L);
+        return out;
     }
 
-    /** Extracts direct multi-quality stream URLs (plus expiry) for Player 2 & reliable downloads. */
+    /** Extracts direct multi-quality stream URLs (plus expiry) and caches until 60s before expiry. */
     public static Models.StreamBundle playStreams(int lectureId, boolean refresh) throws ApiException {
+        long now = System.currentTimeMillis();
+        if (!refresh) {
+            Models.StreamBundle mem = streamMemCache.get(lectureId);
+            if (mem != null && mem.expiresAtMs > now + 60_000L) {
+                return mem;
+            }
+            if (prefs != null) {
+                String raw = prefs.getString("stream_cache_" + lectureId, null);
+                if (raw != null && !raw.isEmpty()) {
+                    try {
+                        JsonObject cachedJson = JsonParser.parseString(raw).getAsJsonObject();
+                        Models.StreamBundle disk = Models.StreamBundle.from(cachedJson);
+                        if (disk.expiresAtMs > now + 60_000L
+                                && ((disk.streams != null && !disk.streams.isEmpty())
+                                || (disk.url != null && !disk.url.isEmpty()))) {
+                            streamMemCache.put(lectureId, disk);
+                            return disk;
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
         String path = "/play/" + lectureId + "/streams" + (refresh ? "?refresh=1" : "");
         JsonObject data = call("GET", path, null, 75).getAsJsonObject();
-        return Models.StreamBundle.from(data);
+        Models.StreamBundle fresh = Models.StreamBundle.from(data);
+        if (fresh.expiresAtMs <= 0L && ((fresh.streams != null && !fresh.streams.isEmpty())
+                || (fresh.url != null && !fresh.url.isEmpty()))) {
+            fresh.expiresAtMs = now + 15 * 60_000L;
+            data.addProperty("expires_at_ms", fresh.expiresAtMs);
+        }
+        if (fresh.expiresAtMs > now + 60_000L) {
+            streamMemCache.put(lectureId, fresh);
+            if (prefs != null) {
+                prefs.edit().putString("stream_cache_" + lectureId, data.toString()).apply();
+            }
+        }
+        return fresh;
     }
 
     /** Tells the server how long a lecture video is (stored only if it did not know yet). */

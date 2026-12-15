@@ -274,17 +274,8 @@ public class LectureCards {
             launchPlayer(l, serverMode);
             return;
         }
-        String[] opts = {
-                RemoteConfig.text("player1_name", "Player 1 • Standard"),
-                RemoteConfig.text("player2_name", "Player 2 • HD Stream Player")
-        };
-        String[] subs = {
-                RemoteConfig.text("player1_sub", "Default built-in player (fast startup)"),
-                RemoteConfig.text("player2_sub", "All qualities (144p–4K), up to 4x speed & auto-refresh")
-        };
-        GlassDialog.menu(a, "Choose Player", opts, subs, -1, idx -> {
-            launchPlayer(l, idx == 1 ? "stream" : "default");
-        });
+        // Default all course videos (YouTube, Stream, HLS) to Player 1 directly
+        launchPlayer(l, "default");
     }
 
     private void launchWebPlayer(Models.Lecture l) {
