@@ -300,7 +300,7 @@ public final class Updater {
     private static void openReleasePage(Activity a) {
         try {
             a.startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parsereleasePageUrl()));
+                    Uri.parse(releasePageUrl())));
         } catch (Exception e) {
             GlassToast.show(a, "Could not open the link.");
         }
