@@ -1,0 +1,27 @@
+workflows:
+  android-release:
+    name: ItachiUniverse Android Release
+    max_build_duration: 30
+    environment:
+      java: 17
+    scripts:
+      - name: Setup Gradle 8.7
+        script: |
+          if ! command -v gradle >/dev/null 2>&1 || ! gradle --version | grep -q "Gradle 8.7"; then
+            curl -sSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
+            unzip -q -o /tmp/gradle.zip -d /opt
+            echo 'export PATH="/opt/gradle-8.7/bin:$PATH"' >> "$CM_ENV"
+          fi
+      - name: Decode keystore (if set)
+        script: |
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > app/itachi-release.jks
+          fi
+      - name: Build release APK
+        script: |
+          export RUN_NUMBER=$((150 + ${PROJECT_BUILD_NUMBER:-1}))
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/*.apk itachi-universe.apk
+    artifacts:
+      - itachi-universe.apk
+      - app/build/outputs/apk/release/*.apk
