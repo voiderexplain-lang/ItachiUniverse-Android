@@ -3,4 +3,6 @@ build/
 local.properties
 .idea/
 *.iml
+app/build/
+itachi-universe.apk
 app/itachi-release.jks

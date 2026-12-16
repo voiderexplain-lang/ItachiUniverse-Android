@@ -58,9 +58,60 @@ public final class Updater {
 
     private static boolean alive(Activity a) { return !a.isFinishing() && !a.isDestroyed(); }
 
+    private static boolean isGitLab() {
+        return BuildConfig.GITLAB_BASE_URL != null && !BuildConfig.GITLAB_BASE_URL.isEmpty();
+    }
+
+    private static String releasePageUrl() {
+        if (isGitLab()) {
+            return BuildConfig.GITLAB_BASE_URL + "/" + BuildConfig.UPDATE_REPO + "/-/releases";
+        }
+        return "https://github.com/" + BuildConfig.UPDATE_REPO + "/releases/latest";
+    }
+
     static Info fetchLatest() throws Api.ApiException {
         String repo = BuildConfig.UPDATE_REPO;
         if (repo == null || repo.isEmpty()) throw new Api.ApiException("Updates are not set up in this build.");
+        if (isGitLab()) {
+            String encodedRepo = repo.replace("/", "%2F");
+            Request req = new Request.Builder()
+                    .url(BuildConfig.GITLAB_BASE_URL + "/api/v4/projects/" + encodedRepo + "/releases?per_page=1")
+                    .header("Accept", "application/json")
+                    .build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.code() == 404) throw new Api.ApiException("No update has been published yet.");
+                if (!resp.isSuccessful() || resp.body() == null) throw new Api.ApiException("Could not check for updates.");
+                JsonArray arr = JsonParser.parseString(resp.body().string()).getAsJsonArray();
+                if (arr == null || arr.size() == 0) throw new Api.ApiException("No update has been published yet.");
+                JsonObject o = arr.get(0).getAsJsonObject();
+                Info info = new Info();
+                info.code = Integer.parseInt(o.get("tag_name").getAsString().replaceAll("[^0-9]", ""));
+                info.name = "1.0." + (info.code - 1000);
+                info.notes = o.has("description") && !o.get("description").isJsonNull() ? o.get("description").getAsString().trim() : "";
+                if (o.has("assets") && o.get("assets").isJsonObject()) {
+                    JsonObject assetsObj = o.getAsJsonObject("assets");
+                    JsonArray links = assetsObj.getAsJsonArray("links");
+                    if (links != null) {
+                        for (JsonElement e : links) {
+                            JsonObject link = e.getAsJsonObject();
+                            String u = link.has("direct_asset_url") && !link.get("direct_asset_url").isJsonNull()
+                                    ? link.get("direct_asset_url").getAsString()
+                                    : (link.has("url") ? link.get("url").getAsString() : "");
+                            if (u.endsWith(".apk") || (link.has("name") && link.get("name").getAsString().endsWith(".apk"))) {
+                                info.url = u;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (info.url == null) throw new Api.ApiException("The latest release has no APK file.");
+                return info;
+            } catch (IOException e) {
+                throw new Api.ApiException("No internet connection.");
+            } catch (RuntimeException e) {
+                throw new Api.ApiException("Could not read the update information.");
+            }
+        }
         Request req = new Request.Builder()
                 .url("https://api.github.com/repos/" + repo + "/releases/latest")
                 .header("Accept", "application/vnd.github+json")
@@ -138,7 +189,7 @@ public final class Updater {
         try {
             String target = (info != null && info.url != null && !info.url.isEmpty())
                     ? info.url
-                    : ("https://github.com/" + BuildConfig.UPDATE_REPO + "/releases/latest");
+                    : releasePageUrl();
             GlassToast.show(a, "Downloading update in browser...");
             a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target)));
         } catch (Exception e) {
@@ -249,7 +300,7 @@ public final class Updater {
     private static void openReleasePage(Activity a) {
         try {
             a.startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/" + BuildConfig.UPDATE_REPO + "/releases/latest")));
+                    Uri.parsereleasePageUrl()));
         } catch (Exception e) {
             GlassToast.show(a, "Could not open the link.");
         }

@@ -1,0 +1,44 @@
+stages:
+  - build
+
+build_apk:
+  stage: build
+  image: ghcr.io/cirruslabs/android-sdk:35
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "web"
+  variables:
+    GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+  cache:
+    key: gradle-8.7-cache
+    paths:
+      - .gradle/caches
+      - .gradle/wrapper
+  script:
+    - |
+      if ! command -v gradle >/dev/null 2>&1 || ! gradle --version | grep -q "Gradle 8.7"; then
+        curl -sSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
+        unzip -q -o /tmp/gradle.zip -d /opt
+        export PATH="/opt/gradle-8.7/bin:$PATH"
+      fi
+    - |
+      if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+        echo "$RELEASE_KEYSTORE_B64" | base64 -d > app/itachi-release.jks
+        echo "Release keystore decoded successfully"
+      else
+        echo "Using debug.keystore"
+      fi
+    - export RUN_NUMBER=$((150 + CI_PIPELINE_IID))
+    - export CODE=$((1000 + RUN_NUMBER))
+    - gradle assembleRelease --no-daemon
+    - cp app/build/outputs/apk/release/*.apk itachi-universe.apk
+    - |
+      PKG_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/itachi-universe/v${CODE}/itachi-universe.apk"
+      curl --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file itachi-universe.apk "${PKG_URL}"
+      curl --fail --request POST "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases"         --header "JOB-TOKEN: ${CI_JOB_TOKEN}"         --header "Content-Type: application/json"         --data "{\"name\":\"Version 1.0.${RUN_NUMBER}\",\"tag_name\":\"v${CODE}\",\"ref\":\"${CI_COMMIT_SHA}\",\"description\":\"Release build v${CODE}\",\"assets\":{\"links\":[{\"name\":\"itachi-universe.apk\",\"url\":\"${PKG_URL}\",\"direct_asset_url\":\"${PKG_URL}\",\"link_type\":\"package\"}]}}"
+  artifacts:
+    name: "itachi-universe-apk"
+    expire_in: 30 days
+    paths:
+      - itachi-universe.apk
+      - app/build/outputs/apk/release/*.apk
