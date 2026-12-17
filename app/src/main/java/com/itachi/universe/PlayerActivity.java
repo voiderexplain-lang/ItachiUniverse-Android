@@ -1295,7 +1295,19 @@ public class PlayerActivity extends BaseActivity {
                     applyLayout();
                 }
             }
+            private boolean triedProgressiveFallback = false;
             @Override public void onPlayerError(PlaybackException error) {
+                if (!triedProgressiveFallback && isHlsStream(src.url, "") && player != null) {
+                    // Some hosts (e.g. Telegram file streamers) serve real MP4 files with a .m3u8 filename.
+                    triedProgressiveFallback = true;
+                    DefaultDataSource.Factory dsf = new DefaultDataSource.Factory(PlayerActivity.this, http);
+                    MediaItem pItem = new MediaItem.Builder().setUri(src.url).build();
+                    player.setMediaSource(new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dsf)
+                            .createMediaSource(pItem));
+                    player.prepare();
+                    player.setPlayWhenReady(true);
+                    return;
+                }
                 if (lectureId < 0 && !triedFallbackUrl && directFallbackUrl != null && !directFallbackUrl.isEmpty() && player != null) {
                     triedFallbackUrl = true;
                     MediaItem.Builder fbm = new MediaItem.Builder().setUri(directFallbackUrl);
