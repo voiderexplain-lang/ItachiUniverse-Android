@@ -166,6 +166,8 @@ class AdminContentActivity : BaseActivity() {
         var showAddChoice by remember { mutableStateOf(false) }
         var folderDialog by remember { mutableStateOf<FolderDialogState?>(null) }
         var lectureDialog by remember { mutableStateOf<Pair<Boolean, JsonObject?>>(false to null) }
+        var showTgTopicDialog by remember { mutableStateOf(false) }
+        var importingTopic by remember { mutableStateOf(false) }
         var deleteDialog by remember { mutableStateOf<Pair<JsonObject, Boolean>?>(null) }
 
         BackHandler { goUp() }
@@ -237,8 +239,7 @@ class AdminContentActivity : BaseActivity() {
 
             ExtendedFloatingActionButton(
                 onClick = {
-                    if (lvl == 3) lectureDialog = true to null
-                    else if (lvl > 0) showAddChoice = true
+                    if (lvl > 0) showAddChoice = true
                     else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", null, lvl)
                 },
                 containerColor = cs.primary,
@@ -259,13 +260,19 @@ class AdminContentActivity : BaseActivity() {
                 title = { Text("Add to this ${WORDS[lvl - 1]}", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ChoiceCard("New ${WORDS[lvl]}", "Create a folder inside this ${WORDS[lvl - 1]}", icon = R.drawable.m_folder_outline) {
-                            showAddChoice = false
-                            folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", null, lvl)
+                        if (lvl < 3) {
+                            ChoiceCard("New ${WORDS[lvl]}", "Create a folder inside this ${WORDS[lvl - 1]}", icon = R.drawable.m_folder_outline) {
+                                showAddChoice = false
+                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", null, lvl)
+                            }
                         }
                         ChoiceCard("New lecture here", "Add a video or PDF directly inside", icon = R.drawable.m_play) {
                             showAddChoice = false
                             lectureDialog = true to null
+                        }
+                        ChoiceCard("Import from TG Topic", "Bulk-add all videos from a Telegram group topic", icon = R.drawable.m_play) {
+                            showAddChoice = false
+                            showTgTopicDialog = true
                         }
                     }
                 },
@@ -329,6 +336,42 @@ class AdminContentActivity : BaseActivity() {
                 onSave = { id, folderKind, folderId, t, v, p, free, th ->
                     lectureDialog = false to null
                     change(Api.Job { Api.saveLecture(id, folderKind, folderId, t, v, p, free, th); null }, "Saved.")
+                },
+            )
+        }
+
+        if (showTgTopicDialog) {
+            TgTopicImportDialog(
+                lvl = lvl,
+                folderId = if (lvl == 0) null else path[lvl - 1],
+                busy = importingTopic,
+                onDismiss = { if (!importingTopic) showTgTopicDialog = false },
+                onImport = { folderKind, folderId, chatId, topicId, free, skipDup ->
+                    importingTopic = true
+                    run(
+                        Api.Job { Api.importTgTopic(folderKind, folderId, chatId, topicId, free, skipDup) },
+                        object : Api.Callback<JsonObject> {
+                            override fun onSuccess(res: JsonObject) {
+                                importingTopic = false
+                                showTgTopicDialog = false
+                                val added = Models.num(res, "added")
+                                val skipped = Models.num(res, "skipped")
+                                val total = Models.num(res, "total_found")
+                                val msg = when {
+                                    total == 0 -> "No videos found in this topic."
+                                    skipped > 0 -> "Added $added lectures (skipped $skipped duplicates)."
+                                    else -> "Added $added lectures!"
+                                }
+                                toast(msg)
+                                load()
+                            }
+                            override fun onError(e: Api.ApiException) {
+                                importingTopic = false
+                                if (e.unauthorized) toLogin()
+                                else toast(e.message ?: "Topic import failed.")
+                            }
+                        },
+                    )
                 },
             )
         }
@@ -467,6 +510,83 @@ class AdminContentActivity : BaseActivity() {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                 ) { Text("Save") }
+            },
+        )
+    }
+
+    @Composable
+    private fun TgTopicImportDialog(
+        lvl: Int,
+        folderId: Int?,
+        busy: Boolean,
+        onDismiss: () -> Unit,
+        onImport: (String, Int?, String, String, Boolean, Boolean) -> Unit,
+    ) {
+        val cs = MaterialTheme.colorScheme
+        var topicId by remember { mutableStateOf("") }
+        var chatId by remember { mutableStateOf("") }
+        var free by remember { mutableStateOf(false) }
+        var skipDup by remember { mutableStateOf(true) }
+        val folderKind = when (lvl) { 3 -> "unit"; 2 -> "subject"; else -> "batch" }
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Import from TG Topic", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = topicId, onValueChange = { topicId = it },
+                        label = { Text("Topic ID or Topic Link") },
+                        placeholder = { Text("e.g. 42 or https://t.me/c/.../42") },
+                        singleLine = true,
+                        enabled = !busy,
+                        shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = chatId, onValueChange = { chatId = it },
+                        label = { Text("Group ID / @username (optional)") },
+                        placeholder = { Text("Blank = default channel") },
+                        singleLine = true,
+                        enabled = !busy,
+                        shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "File extensions (.mp4, .MP3, .pdf, .m3u8, .mpd) are removed automatically from lecture names.",
+                        color = cs.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp,
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Free in Demo Mode", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = free, onCheckedChange = { free = it }, enabled = !busy)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Skip duplicate links", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = skipDup, onCheckedChange = { skipDup = it }, enabled = !busy)
+                    }
+                    if (busy) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.primary)
+                            Text("Importing videos from Telegram...", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        val tid = topicId.trim()
+                        if (tid.isEmpty()) { toast("Enter a topic ID or link."); return@Button }
+                        onImport(folderKind, folderId, chatId.trim(), tid, free, skipDup)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                ) { Text(if (busy) "Importing..." else "Import") }
             },
         )
     }

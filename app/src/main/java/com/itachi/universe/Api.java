@@ -592,6 +592,19 @@ public final class Api {
     }
 
 
+    /** Bulk-import videos from a Telegram forum group topic into a batch, subject, or unit. */
+    public static JsonObject importTgTopic(
+            String folderKind, Integer folderId, String chatId, String topicId, boolean free, boolean skipDuplicates)
+            throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("topic_id", topicId == null ? "" : topicId.trim());
+        body.addProperty("chat_id", chatId == null ? "" : chatId.trim());
+        body.addProperty("free", free);
+        body.addProperty("skip_duplicates", skipDuplicates);
+        if (folderKind != null && folderId != null) body.addProperty(folderKind + "_id", folderId);
+        return call("POST", "/admin/lectures/import-tg-topic", body, 90).getAsJsonObject();
+    }
+
     // ---------- Study Hub (Tests + VVI Questions + Gemini AI) ----------
     public static JsonObject studyList(Integer batchId, Integer subjectId, Integer unitId) throws ApiException {
         StringBuilder q = new StringBuilder("/study/list");
