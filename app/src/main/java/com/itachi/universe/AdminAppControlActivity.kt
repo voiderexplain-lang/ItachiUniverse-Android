@@ -86,6 +86,7 @@ private val EDITABLE_TEXTS = listOf(
     TextFieldSpec("player2_sub", "Player 2 Subtitle", "All qualities (144p–4K), up to 4x speed & auto-refresh"),
     TextFieldSpec("play_btn", "Lecture Play Button", "Play"),
     TextFieldSpec("open_pdf_btn", "Lecture Open PDF Button", "Open PDF"),
+    TextFieldSpec("default_video_thumb_url", "Default Video Thumbnail URL (optional)", ""),
 )
 
 class AdminAppControlActivity : BaseActivity() {
