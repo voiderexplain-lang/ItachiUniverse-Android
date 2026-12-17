@@ -143,6 +143,7 @@ class AdminAppControlActivity : BaseActivity() {
         var updateUrl by remember { mutableStateOf("") }
         var webShellEnabled by remember { mutableStateOf(false) }
         var webLecturePlayerEnabled by remember { mutableStateOf(false) }
+        var overrideAllVideoThumbs by remember { mutableStateOf(false) }
         var webShellUrl by remember { mutableStateOf("") }
 
         // Links
@@ -183,6 +184,7 @@ class AdminAppControlActivity : BaseActivity() {
             updateUrl = s("update_url", "")
             webShellEnabled = b("web_shell_enabled", false)
             webLecturePlayerEnabled = b("web_lecture_player_enabled", false)
+            overrideAllVideoThumbs = b("override_all_video_thumbs", false)
             webShellUrl = s("web_shell_url", "")
 
             adminTgUrl = s("admin_telegram_url", BaseActivity.ADMIN_TELEGRAM_URL)
@@ -242,6 +244,7 @@ class AdminAppControlActivity : BaseActivity() {
             obj.addProperty("update_url", updateUrl.trim())
             obj.addProperty("web_shell_enabled", webShellEnabled)
             obj.addProperty("web_lecture_player_enabled", webLecturePlayerEnabled)
+            obj.addProperty("override_all_video_thumbs", overrideAllVideoThumbs)
             obj.addProperty("web_shell_url", webShellUrl.trim())
 
             obj.addProperty("admin_telegram_url", adminTgUrl.trim())
@@ -605,6 +608,11 @@ class AdminAppControlActivity : BaseActivity() {
                                         "Opens HLS / stream lectures in a WebView player with browser controls & playlist below (Downloader stays native)",
                                         webLecturePlayerEnabled,
                                     ) { webLecturePlayerEnabled = it }
+                                    ToggleRow(
+                                        "Override ALL Video Thumbnails",
+                                        "Force Default Video Thumbnail URL on every video (replaces YouTube & custom thumbnails)",
+                                        overrideAllVideoThumbs,
+                                    ) { overrideAllVideoThumbs = it }
                                     ToggleRow(
                                         "Enable Hybrid Live Web Shell",
                                         "Loads your Cloudflare Pages web UI inside the app while keeping native ExoPlayer & Private Downloads",
