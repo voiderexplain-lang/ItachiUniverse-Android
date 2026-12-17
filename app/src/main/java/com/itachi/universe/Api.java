@@ -594,15 +594,35 @@ public final class Api {
 
     /** Bulk-import videos from a Telegram forum group topic into a batch, subject, or unit. */
     public static JsonObject importTgTopic(
-            String folderKind, Integer folderId, String chatId, String topicId, boolean free, boolean skipDuplicates)
+            String folderKind, Integer folderId, String chatId, String topicId,
+            boolean free, boolean skipDuplicates, boolean autoSync, boolean removeDeleted)
             throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("topic_id", topicId == null ? "" : topicId.trim());
         body.addProperty("chat_id", chatId == null ? "" : chatId.trim());
         body.addProperty("free", free);
         body.addProperty("skip_duplicates", skipDuplicates);
+        body.addProperty("auto_sync", autoSync);
+        body.addProperty("remove_deleted", removeDeleted);
         if (folderKind != null && folderId != null) body.addProperty(folderKind + "_id", folderId);
         return call("POST", "/admin/lectures/import-tg-topic", body, 90).getAsJsonObject();
+    }
+
+    public static JsonObject listTgTopics() throws ApiException {
+        return call("GET", "/admin/lectures/tg-topics", null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject syncTgTopicsNow() throws ApiException {
+        return call("POST", "/admin/lectures/tg-topics/sync", new JsonObject(), 90).getAsJsonObject();
+    }
+
+    public static void deleteTgTopicLink(String key) throws ApiException {
+        try {
+            String enc = java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20");
+            call("DELETE", "/admin/lectures/tg-topics/" + enc, null, 30);
+        } catch (java.io.UnsupportedEncodingException e) {
+            call("DELETE", "/admin/lectures/tg-topics/" + key, null, 30);
+        }
     }
 
     // ---------- Study Hub (Tests + VVI Questions + Gemini AI) ----------

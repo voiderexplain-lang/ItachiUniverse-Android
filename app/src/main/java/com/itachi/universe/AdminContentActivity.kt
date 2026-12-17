@@ -168,6 +168,9 @@ class AdminContentActivity : BaseActivity() {
         var lectureDialog by remember { mutableStateOf<Pair<Boolean, JsonObject?>>(false to null) }
         var showTgTopicDialog by remember { mutableStateOf(false) }
         var importingTopic by remember { mutableStateOf(false) }
+        var showManageSync by remember { mutableStateOf(false) }
+        var syncTopics by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+        var syncBusy by remember { mutableStateOf(false) }
         var deleteDialog by remember { mutableStateOf<Pair<JsonObject, Boolean>?>(null) }
 
         BackHandler { goUp() }
@@ -270,9 +273,25 @@ class AdminContentActivity : BaseActivity() {
                             showAddChoice = false
                             lectureDialog = true to null
                         }
-                        ChoiceCard("Import from TG Topic", "Bulk-add all videos from a Telegram group topic", icon = R.drawable.m_play) {
+                        ChoiceCard("Import from TG Topic", "Bulk-add & auto-sync videos from a Telegram topic", icon = R.drawable.m_play) {
                             showAddChoice = false
                             showTgTopicDialog = true
+                        }
+                        ChoiceCard("Manage TG Auto-Sync", "View, sync now, or unlink auto-synced topics", icon = R.drawable.m_folder_outline) {
+                            showAddChoice = false
+                            showManageSync = true
+                            syncBusy = true
+                            run(Api.Job { Api.listTgTopics() }, object : Api.Callback<JsonObject> {
+                                override fun onSuccess(res: JsonObject) {
+                                    syncBusy = false
+                                    val arr = res.getAsJsonArray("items") ?: JsonArray()
+                                    syncTopics = arr.map { it.asJsonObject }
+                                }
+                                override fun onError(e: Api.ApiException) {
+                                    syncBusy = false
+                                    toast(e.message ?: "Could not load synced topics.")
+                                }
+                            })
                         }
                     }
                 },
@@ -340,27 +359,119 @@ class AdminContentActivity : BaseActivity() {
             )
         }
 
+        if (showManageSync) {
+            AlertDialog(
+                onDismissRequest = { if (!syncBusy) showManageSync = false },
+                title = { Text("TG Auto-Sync Topics", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (syncBusy) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.primary)
+                                Text("Working...", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                            }
+                        } else if (syncTopics.isEmpty()) {
+                            Text("No topics linked for auto-sync yet.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                        } else {
+                            syncTopics.forEach { it ->
+                                val key = Models.str(it, "key")
+                                val lbl = Models.str(it, "label").ifEmpty { "Topic ${Models.num(it, "topic_id")}" }
+                                val added = Models.num(it, "last_added")
+                                val rem = Models.num(it, "last_removed")
+                                val err = Models.str(it, "last_error")
+                                Row(
+                                    Modifier.fillMaxWidth().cardSurface(RoundedCornerShape(14.dp)).padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(lbl, color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                        Text(
+                                            if (err.isNotEmpty()) "Error: $err"
+                                            else "Last sync: +$added added, -$rem removed",
+                                            color = if (err.isNotEmpty()) cs.error else cs.onSurfaceVariant,
+                                            fontSize = 11.sp,
+                                        )
+                                    }
+                                    TextButton(
+                                        enabled = !syncBusy,
+                                        onClick = {
+                                            syncBusy = true
+                                            run(Api.Job { Api.deleteTgTopicLink(key); Api.listTgTopics() }, object : Api.Callback<JsonObject> {
+                                                override fun onSuccess(res: JsonObject) {
+                                                    syncBusy = false
+                                                    val arr = res.getAsJsonArray("items") ?: JsonArray()
+                                                    syncTopics = arr.map { x -> x.asJsonObject }
+                                                    toast("Unlinked.")
+                                                }
+                                                override fun onError(e: Api.ApiException) {
+                                                    syncBusy = false
+                                                    toast(e.message ?: "Failed to unlink.")
+                                                }
+                                            })
+                                        },
+                                    ) { Text("Remove", color = cs.error, fontSize = 12.sp) }
+                                }
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !syncBusy, onClick = { showManageSync = false }) { Text("Close") }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !syncBusy,
+                        onClick = {
+                            syncBusy = true
+                            run(Api.Job {
+                                val r = Api.syncTgTopicsNow()
+                                val list = Api.listTgTopics()
+                                list.add("_sync_res", r)
+                                list
+                            }, object : Api.Callback<JsonObject> {
+                                override fun onSuccess(res: JsonObject) {
+                                    syncBusy = false
+                                    val arr = res.getAsJsonArray("items") ?: JsonArray()
+                                    syncTopics = arr.map { x -> x.asJsonObject }
+                                    val sr = if (res.has("_sync_res")) res.getAsJsonObject("_sync_res") else JsonObject()
+                                    toast("Synced: +${Models.num(sr, "added")} added, -${Models.num(sr, "removed")} removed.")
+                                    load()
+                                }
+                                override fun onError(e: Api.ApiException) {
+                                    syncBusy = false
+                                    toast(e.message ?: "Sync failed.")
+                                }
+                            })
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                    ) { Text("Sync Now") }
+                },
+            )
+        }
+
         if (showTgTopicDialog) {
             TgTopicImportDialog(
                 lvl = lvl,
                 folderId = if (lvl == 0) null else path[lvl - 1],
                 busy = importingTopic,
                 onDismiss = { if (!importingTopic) showTgTopicDialog = false },
-                onImport = { folderKind, folderId, chatId, topicId, free, skipDup ->
+                onImport = { folderKind, folderId, chatId, topicId, free, skipDup, autoSync, removeDeleted ->
                     importingTopic = true
                     run(
-                        Api.Job { Api.importTgTopic(folderKind, folderId, chatId, topicId, free, skipDup) },
+                        Api.Job { Api.importTgTopic(folderKind, folderId, chatId, topicId, free, skipDup, autoSync, removeDeleted) },
                         object : Api.Callback<JsonObject> {
                             override fun onSuccess(res: JsonObject) {
                                 importingTopic = false
                                 showTgTopicDialog = false
                                 val added = Models.num(res, "added")
+                                val removed = Models.num(res, "removed")
                                 val skipped = Models.num(res, "skipped")
                                 val total = Models.num(res, "total_found")
                                 val msg = when {
                                     total == 0 -> "No videos found in this topic."
+                                    removed > 0 -> "Added $added, removed $removed deleted (skipped $skipped)."
                                     skipped > 0 -> "Added $added lectures (skipped $skipped duplicates)."
-                                    else -> "Added $added lectures!"
+                                    else -> "Added $added lectures! Auto-sync active."
                                 }
                                 toast(msg)
                                 load()
@@ -520,13 +631,15 @@ class AdminContentActivity : BaseActivity() {
         folderId: Int?,
         busy: Boolean,
         onDismiss: () -> Unit,
-        onImport: (String, Int?, String, String, Boolean, Boolean) -> Unit,
+        onImport: (String, Int?, String, String, Boolean, Boolean, Boolean, Boolean) -> Unit,
     ) {
         val cs = MaterialTheme.colorScheme
         var topicId by remember { mutableStateOf("") }
         var chatId by remember { mutableStateOf("") }
         var free by remember { mutableStateOf(false) }
         var skipDup by remember { mutableStateOf(true) }
+        var autoSync by remember { mutableStateOf(true) }
+        var removeDeleted by remember { mutableStateOf(true) }
         val folderKind = when (lvl) { 3 -> "unit"; 2 -> "subject"; else -> "batch" }
 
         AlertDialog(
@@ -562,6 +675,16 @@ class AdminContentActivity : BaseActivity() {
                         Text("Skip duplicate links", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Switch(checked = skipDup, onCheckedChange = { skipDup = it }, enabled = !busy)
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Auto-sync new videos", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = autoSync, onCheckedChange = { autoSync = it }, enabled = !busy)
+                    }
+                    if (autoSync) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Remove deleted videos", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = removeDeleted, onCheckedChange = { removeDeleted = it }, enabled = !busy)
+                        }
+                    }
                     if (busy) {
                         Row(
                             Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -583,7 +706,7 @@ class AdminContentActivity : BaseActivity() {
                     onClick = {
                         val tid = topicId.trim()
                         if (tid.isEmpty()) { toast("Enter a topic ID or link."); return@Button }
-                        onImport(folderKind, folderId, chatId.trim(), tid, free, skipDup)
+                        onImport(folderKind, folderId, chatId.trim(), tid, free, skipDup, autoSync, removeDeleted)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                 ) { Text(if (busy) "Importing..." else "Import") }
