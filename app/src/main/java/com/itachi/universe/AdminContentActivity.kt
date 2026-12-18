@@ -168,6 +168,7 @@ class AdminContentActivity : BaseActivity() {
         var lectureDialog by remember { mutableStateOf<Pair<Boolean, JsonObject?>>(false to null) }
         var showTgTopicDialog by remember { mutableStateOf(false) }
         var showMqTopicDialog by remember { mutableStateOf(false) }
+        var showSmartTopicDialog by remember { mutableStateOf(false) }
         var importingTopic by remember { mutableStateOf(false) }
         var showManageSync by remember { mutableStateOf(false) }
         var syncTopics by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
@@ -273,6 +274,10 @@ class AdminContentActivity : BaseActivity() {
                         ChoiceCard("New lecture here", "Add a video or PDF directly inside", icon = R.drawable.m_play) {
                             showAddChoice = false
                             lectureDialog = true to null
+                        }
+                        ChoiceCard("Smart Auto-Organize Topic", "1 topic link: auto-creates Seasons/Folders, groups qualities & attaches PDFs", icon = R.drawable.m_folder_outline) {
+                            showAddChoice = false
+                            showSmartTopicDialog = true
                         }
                         ChoiceCard("Import from TG Topic", "Bulk-add & auto-sync videos from a Telegram topic", icon = R.drawable.m_play) {
                             showAddChoice = false
@@ -474,6 +479,79 @@ class AdminContentActivity : BaseActivity() {
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                     ) { Text("Sync Now") }
+                },
+            )
+        }
+
+        if (showSmartTopicDialog) {
+            var topicLink by remember { mutableStateOf("") }
+            var chatId by remember { mutableStateOf("") }
+            var free by remember { mutableStateOf(false) }
+            val folderKind = when (lvl) { 3 -> "unit"; 2 -> "subject"; else -> "batch" }
+            val folderId = if (lvl == 0) null else path[lvl - 1]
+            AlertDialog(
+                onDismissRequest = { if (!importingTopic) showSmartTopicDialog = false },
+                title = { Text("Smart Auto-Organize Topic", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Paste ONE Telegram topic link. Text headers like 'Season 1 [1080p]' or 'Unit 1' auto-create folders & group qualities. PDFs posted below videos attach automatically; standalone PDFs become eBooks.",
+                            color = cs.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp,
+                        )
+                        OutlinedTextField(
+                            value = topicLink, onValueChange = { topicLink = it },
+                            label = { Text("Telegram Topic Link or ID") },
+                            placeholder = { Text("https://t.me/c/.../42") },
+                            singleLine = true, enabled = !importingTopic, modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = chatId, onValueChange = { chatId = it },
+                            label = { Text("Group ID / @username (optional)") },
+                            singleLine = true, enabled = !importingTopic, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Free in Demo Mode", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = free, onCheckedChange = { free = it }, enabled = !importingTopic)
+                        }
+                        if (importingTopic) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.primary)
+                                Text("Scanning topic & organizing...", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                },
+                dismissButton = { TextButton(enabled = !importingTopic, onClick = { showSmartTopicDialog = false }) { Text("Cancel") } },
+                confirmButton = {
+                    Button(
+                        enabled = !importingTopic,
+                        onClick = {
+                            if (topicLink.isBlank()) { toast("Enter a topic link or ID."); return@Button }
+                            importingTopic = true
+                            run(
+                                Api.Job { Api.importTgSmart(folderKind, folderId, chatId.trim(), topicLink.trim(), free) },
+                                object : Api.Callback<JsonObject> {
+                                    override fun onSuccess(res: JsonObject) {
+                                        importingTopic = false
+                                        showSmartTopicDialog = false
+                                        val fc = Models.num(res, "folders_created")
+                                        val va = Models.num(res, "videos_added")
+                                        val qm = Models.num(res, "qualities_merged")
+                                        val pa = Models.num(res, "pdfs_attached")
+                                        val eb = Models.num(res, "ebooks_added")
+                                        toast("Done! +$fc folders, +$va videos, +$qm qualities, +${pa + eb} PDFs")
+                                        load()
+                                    }
+                                    override fun onError(e: Api.ApiException) {
+                                        importingTopic = false
+                                        if (e.unauthorized) toLogin()
+                                        else toast(e.message ?: "Smart import failed.")
+                                    }
+                                },
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                    ) { Text(if (importingTopic) "Organizing..." else "Auto-Import") }
                 },
             )
         }

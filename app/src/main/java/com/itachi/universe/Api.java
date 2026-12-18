@@ -654,6 +654,17 @@ public final class Api {
         return call("POST", "/admin/lectures/import-tg-topic", body, 90).getAsJsonObject();
     }
 
+    public static JsonObject importTgSmart(
+            String folderKind, Integer folderId, String chatId, String topicId, boolean free)
+            throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("topic_id", topicId == null ? "" : topicId.trim());
+        body.addProperty("chat_id", chatId == null ? "" : chatId.trim());
+        body.addProperty("free", free);
+        if (folderKind != null && folderId != null) body.addProperty(folderKind + "_id", folderId);
+        return call("POST", "/admin/lectures/import-tg-smart", body, 120).getAsJsonObject();
+    }
+
     public static JsonObject listTgTopics() throws ApiException {
         return call("GET", "/admin/lectures/tg-topics", null, 30).getAsJsonObject();
     }

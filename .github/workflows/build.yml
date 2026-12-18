@@ -50,7 +50,7 @@ jobs:
           gh release create "v$CODE" itachi-universe.apk \
             --title "Version 1.0.${{ github.run_number }} (test build)" \
             --notes "Test build. Users do NOT get this until it is published with the Release control workflow." \
-            --prerelease
+            --latest
 
       - uses: actions/upload-artifact@v4
         with:

@@ -4,24 +4,19 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,13 +24,13 @@ import com.itachi.universe.ui.DisplayFont
 import com.itachi.universe.ui.ItachiTheme
 import com.itachi.universe.ui.edgeToEdge
 
-/** First screen with custom animated liquid-glass orbital loader. */
+/** First screen with a sleek fluid-wave & shimmering crimson bar loading animation. */
 class LauncherActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val dark = UI.dark(this)
         edgeToEdge(dark)
-        setContent { ItachiTheme(dark) { SplashLoader() } }
+        setContent { ItachiTheme(dark) { FluidSplash() } }
 
         if (!Api.hasPremiumToken()) {
             go(false)
@@ -48,42 +43,82 @@ class LauncherActivity : BaseActivity() {
     }
 
     @Composable
-    private fun SplashLoader() {
+    private fun FluidSplash() {
         val cs = MaterialTheme.colorScheme
-        val inf = rememberInfiniteTransition(label = "splash")
-        val rot by inf.animateFloat(
-            initialValue = 0f, targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "rot",
+        val inf = rememberInfiniteTransition(label = "fluid")
+        val phase by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing)),
+            label = "phase",
         )
-        val pulse by inf.animateFloat(
-            initialValue = 0.92f, targetValue = 1.06f,
-            animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse",
+        val shimmer by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "shimmer",
         )
-        Box(Modifier.fillMaxSize().background(cs.background), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        rotate(rot) {
-                            drawArc(
-                                brush = Brush.sweepGradient(listOf(Color.Transparent, cs.primary, Color(0xFFFF6B8B), Color.Transparent)),
-                                startAngle = 0f,
-                                sweepAngle = 270f,
-                                useCenter = false,
-                                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
-                            )
-                        }
-                    }
-                    Box(
-                        Modifier.size(62.dp).scale(pulse).clip(CircleShape)
-                            .background(cs.primaryContainer.copy(alpha = 0.85f))
-                            .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("IU", color = cs.primary, fontSize = 22.sp, fontWeight = FontWeight.Black, fontFamily = DisplayFont)
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(cs.background, cs.primaryContainer.copy(alpha = 0.25f), cs.background)
+                )
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                // Sleek 5-bar fluid wave equaliser emblem
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    val offsets = listOf(0f, 0.75f, 1.5f, 2.25f, 3.0f)
+                    offsets.forEach { off ->
+                        val wave = (kotlin.math.sin((phase + off).toDouble()).toFloat() + 1f) / 2f
+                        val h = 14.dp + (30.dp * wave)
+                        Box(
+                            Modifier
+                                .width(6.dp)
+                                .height(h)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(cs.primary, Color(0xFFFF5C7C))
+                                    )
+                                )
+                        )
                     }
                 }
-                Text("Itachi Universe", color = cs.onSurface, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.5).sp)
-                Text("Preparing your hub...", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                Text(
+                    "Itachi Universe",
+                    color = cs.onSurface,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = DisplayFont,
+                    letterSpacing = (-0.8).sp,
+                )
+                // Smooth minimal progress rail
+                Box(
+                    Modifier
+                        .width(120.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(cs.outlineVariant.copy(alpha = 0.35f)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.38f + 0.45f * shimmer)
+                            .align(Alignment.Center)
+                            .clip(RoundedCornerShape(50))
+                            .background(cs.primary)
+                            .alpha(0.75f + 0.25f * shimmer),
+                    )
+                }
             }
         }
     }
