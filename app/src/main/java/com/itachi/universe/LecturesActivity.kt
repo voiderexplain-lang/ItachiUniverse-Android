@@ -56,7 +56,7 @@ class LecturesActivity : BaseActivity() {
             finish(); return
         }
         cards = LectureCards(this, subject, unit, batchDirect)
-        val caption = if (si < 0) batch.category.replaceFirstChar { it.uppercase() } else if (ui < 0) subject.name else subject.name + " / Subfolder " + (ui + 1)
+        val caption = if (si < 0) Catalog.batches[bi].category.replaceFirstChar { it.uppercase() } else if (ui < 0) subject.name else subject.name + " / Subfolder " + (ui + 1)
         val title = if (si < 0) subject.name else if (ui < 0) "Videos" else unit.name
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val dark = UI.dark(this)
