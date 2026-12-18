@@ -558,17 +558,27 @@ public final class Api {
 
     /** kind: batches | subjects | units. parentId is the batch/subject it goes into (null for batches). */
     public static void addItem(String kind, String name, Integer parentId, String thumb) throws ApiException {
+        addItem(kind, name, parentId, thumb, null);
+    }
+
+    public static void addItem(String kind, String name, Integer parentId, String thumb, String category) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
         body.addProperty("parent_id", parentId);
+        if (category != null && !category.isEmpty()) body.addProperty("category", category);
         call("POST", "/admin/" + kind, body);
     }
 
     public static void renameItem(String kind, int id, String name, String thumb) throws ApiException {
+        renameItem(kind, id, name, thumb, null);
+    }
+
+    public static void renameItem(String kind, int id, String name, String thumb, String category) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
+        if (category != null && !category.isEmpty()) body.addProperty("category", category);
         call("PATCH", "/admin/" + kind + "/" + id, body);
     }
 
@@ -577,8 +587,14 @@ public final class Api {
         call("DELETE", "/admin/" + kind + "/" + id, null);
     }
 
-    /** folderKind is "unit", "subject" or "batch": where a NEW lecture goes (ignored when editing). */
+    /** folderKind is "unit", "subject" or "batch": where a NEW item goes (ignored when editing). */
     public static void saveLecture(Integer id, String folderKind, Integer folderId, String title, String video, String pdf, boolean free, String thumb)
+            throws ApiException {
+        saveLecture(id, folderKind, folderId, title, video, pdf, free, thumb, null);
+    }
+
+    public static void saveLecture(Integer id, String folderKind, Integer folderId, String title, String video, String pdf, boolean free, String thumb,
+                                   java.util.Map<String, String> qualityUrls)
             throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("title", title);
@@ -586,9 +602,39 @@ public final class Api {
         body.addProperty("pdf_url", pdf);
         body.addProperty("free", free);
         body.addProperty("thumb_url", thumb);
+        if (qualityUrls != null && !qualityUrls.isEmpty()) {
+            JsonObject qObj = new JsonObject();
+            for (java.util.Map.Entry<String, String> e : qualityUrls.entrySet()) {
+                if (e.getValue() != null && !e.getValue().trim().isEmpty()) {
+                    qObj.addProperty(e.getKey(), e.getValue().trim());
+                }
+            }
+            body.add("quality_urls", qObj);
+        }
         if (id == null && folderKind != null) body.addProperty(folderKind + "_id", folderId);
         if (id == null) call("POST", "/admin/lectures", body);
         else call("PUT", "/admin/lectures/" + id, body);
+    }
+
+    public static JsonObject importTgMultiQuality(
+            String folderKind, Integer folderId, String chatId,
+            java.util.Map<String, String> topics, boolean free, boolean skipDuplicates)
+            throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("chat_id", chatId == null ? "" : chatId.trim());
+        JsonObject tObj = new JsonObject();
+        if (topics != null) {
+            for (java.util.Map.Entry<String, String> e : topics.entrySet()) {
+                if (e.getValue() != null && !e.getValue().trim().isEmpty()) {
+                    tObj.addProperty(e.getKey(), e.getValue().trim());
+                }
+            }
+        }
+        body.add("topics", tObj);
+        body.addProperty("free", free);
+        body.addProperty("skip_duplicates", skipDuplicates);
+        if (folderKind != null && folderId != null) body.addProperty(folderKind + "_id", folderId);
+        return call("POST", "/admin/lectures/import-tg-multi-quality", body, 120).getAsJsonObject();
     }
 
 

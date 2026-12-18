@@ -69,7 +69,7 @@ class UnitsActivity : BaseActivity() {
                             }
                         }
                         if (subject.direct.lectures.isNotEmpty()) {
-                            if (subject.units.isNotEmpty()) item { SectionTitle("Lectures") }
+                            if (subject.units.isNotEmpty()) item { SectionTitle("Videos") }
                             subject.direct.lectures.forEach { l ->
                                 item(key = "l${l.id}") {
                                     LectureRowCard(l, cards!!, dl.value, Modifier.padding(bottom = 12.dp))

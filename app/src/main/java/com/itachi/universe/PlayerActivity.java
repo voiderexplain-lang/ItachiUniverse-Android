@@ -818,15 +818,45 @@ public class PlayerActivity extends BaseActivity {
     }
 
     private void loadDefaultPlayer() {
-        run(() -> Api.playSource(lectureId, "video"), new Api.Callback<Models.PlaySource>() {
-            @Override public void onSuccess(Models.PlaySource src) {
-                videoHolder.removeAllViews();
-                String ytId = MediaLinks.youtubeId(src.url);
-                if (ytId != null) startYoutube(ytId);
-                else startExo(src);
+        run(() -> {
+            try {
+                Models.StreamBundle b = Api.playStreams(lectureId, false);
+                if (b != null && "multi_quality".equals(b.kind) && b.streams != null && !b.streams.isEmpty()) {
+                    return b;
+                }
+            } catch (Exception ignored) {}
+            return null;
+        }, new Api.Callback<Models.StreamBundle>() {
+            @Override public void onSuccess(Models.StreamBundle mq) {
+                if (mq != null && mq.streams != null && !mq.streams.isEmpty()) {
+                    videoHolder.removeAllViews();
+                    startStreamExo(mq);
+                    return;
+                }
+                run(() -> Api.playSource(lectureId, "video"), new Api.Callback<Models.PlaySource>() {
+                    @Override public void onSuccess(Models.PlaySource src) {
+                        videoHolder.removeAllViews();
+                        String ytId = MediaLinks.youtubeId(src.url);
+                        if (ytId != null) startYoutube(ytId);
+                        else startExo(src);
+                    }
+                    @Override public void onError(Api.ApiException e) {
+                        showPlayerError(e.getMessage(), false);
+                    }
+                });
             }
             @Override public void onError(Api.ApiException e) {
-                showPlayerError(e.getMessage(), false);
+                run(() -> Api.playSource(lectureId, "video"), new Api.Callback<Models.PlaySource>() {
+                    @Override public void onSuccess(Models.PlaySource src) {
+                        videoHolder.removeAllViews();
+                        String ytId = MediaLinks.youtubeId(src.url);
+                        if (ytId != null) startYoutube(ytId);
+                        else startExo(src);
+                    }
+                    @Override public void onError(Api.ApiException e2) {
+                        showPlayerError(e2.getMessage(), false);
+                    }
+                });
             }
         });
     }

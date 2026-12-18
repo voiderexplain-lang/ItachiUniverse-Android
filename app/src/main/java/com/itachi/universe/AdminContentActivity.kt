@@ -33,7 +33,7 @@ import com.itachi.universe.ui.*
 class AdminContentActivity : BaseActivity() {
     companion object {
         private val KINDS = arrayOf("batches", "subjects", "units", "lectures")
-        private val WORDS = arrayOf("batch", "subject", "unit", "lecture")
+        private val WORDS = arrayOf("category folder", "folder", "subfolder", "video")
         private const val THUMB_HINT = "Thumbnail link (optional, blank = none)"
     }
 
@@ -153,7 +153,7 @@ class AdminContentActivity : BaseActivity() {
         })
     }
 
-    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val editId: Int?, val lvl: Int)
+    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val editId: Int?, val lvl: Int)
 
     @Composable
     private fun Root(glassOn: Boolean) {
@@ -167,6 +167,7 @@ class AdminContentActivity : BaseActivity() {
         var folderDialog by remember { mutableStateOf<FolderDialogState?>(null) }
         var lectureDialog by remember { mutableStateOf<Pair<Boolean, JsonObject?>>(false to null) }
         var showTgTopicDialog by remember { mutableStateOf(false) }
+        var showMqTopicDialog by remember { mutableStateOf(false) }
         var importingTopic by remember { mutableStateOf(false) }
         var showManageSync by remember { mutableStateOf(false) }
         var syncTopics by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
@@ -220,7 +221,7 @@ class AdminContentActivity : BaseActivity() {
                                 onClick = { path = path + Models.num(m, "id") },
                                 onEdit = {
                                     folderDialog = FolderDialogState(
-                                        "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.num(m, "id"), lvl,
+                                        "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.num(m, "id"), lvl,
                                     )
                                 },
                                 onDelete = { deleteDialog = m to false },
@@ -243,7 +244,7 @@ class AdminContentActivity : BaseActivity() {
             ExtendedFloatingActionButton(
                 onClick = {
                     if (lvl > 0) showAddChoice = true
-                    else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", null, lvl)
+                    else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", null, lvl)
                 },
                 containerColor = cs.primary,
                 contentColor = cs.onPrimary,
@@ -266,7 +267,7 @@ class AdminContentActivity : BaseActivity() {
                         if (lvl < 3) {
                             ChoiceCard("New ${WORDS[lvl]}", "Create a folder inside this ${WORDS[lvl - 1]}", icon = R.drawable.m_folder_outline) {
                                 showAddChoice = false
-                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", null, lvl)
+                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", null, lvl)
                             }
                         }
                         ChoiceCard("New lecture here", "Add a video or PDF directly inside", icon = R.drawable.m_play) {
@@ -276,6 +277,10 @@ class AdminContentActivity : BaseActivity() {
                         ChoiceCard("Import from TG Topic", "Bulk-add & auto-sync videos from a Telegram topic", icon = R.drawable.m_play) {
                             showAddChoice = false
                             showTgTopicDialog = true
+                        }
+                        ChoiceCard("Multi-Quality TG Topics", "Link 360p, 480p, 720p, 1080p & 2K topics together", icon = R.drawable.m_play) {
+                            showAddChoice = false
+                            showMqTopicDialog = true
                         }
                         ChoiceCard("Manage TG Auto-Sync", "View, sync now, or unlink auto-synced topics", icon = R.drawable.m_folder_outline) {
                             showAddChoice = false
@@ -302,6 +307,7 @@ class AdminContentActivity : BaseActivity() {
         folderDialog?.let { st ->
             var name by remember(st) { mutableStateOf(st.initialName) }
             var thumb by remember(st) { mutableStateOf(st.initialThumb) }
+            var category by remember(st) { mutableStateOf(st.initialCat.ifEmpty { "courses" }) }
             AlertDialog(
                 onDismissRequest = { folderDialog = null },
                 title = { Text(st.title, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
@@ -318,6 +324,29 @@ class AdminContentActivity : BaseActivity() {
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
                         )
+                        if (st.lvl == 0) {
+                            Text("Home Category", color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            val cats = listOf("courses" to "Courses", "anime" to "Anime", "movies" to "Movies", "drama" to "Drama", "ebooks" to "eBooks", "more" to "More")
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                cats.chunked(3).forEach { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        row.forEach { (ck, cl) ->
+                                            val sel = category == ck
+                                            Box(
+                                                Modifier.weight(1f)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (sel) cs.primary else cs.surfaceContainerHighest)
+                                                    .clickable { category = ck }
+                                                    .padding(vertical = 8.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(cl, color = if (sel) cs.onPrimary else cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Text(
                             "Image link, Google Drive link (shared with anyone) or a public Telegram post link.",
                             color = cs.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp,
@@ -334,9 +363,9 @@ class AdminContentActivity : BaseActivity() {
                             folderDialog = null
                             if (st.editId == null) {
                                 val parentId: Int? = if (st.lvl == 0) null else path[st.lvl - 1]
-                                change(Api.Job { Api.addItem(KINDS[st.lvl], n, parentId, th); null }, "Added.")
+                                change(Api.Job { Api.addItem(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null); null }, "Added.")
                             } else {
-                                change(Api.Job { Api.renameItem(KINDS[st.lvl], st.editId, n, th); null }, "Saved.")
+                                change(Api.Job { Api.renameItem(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null); null }, "Saved.")
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
@@ -352,9 +381,9 @@ class AdminContentActivity : BaseActivity() {
                 lvl = lvl,
                 folderId = if (lvl == 0) null else path[lvl - 1],
                 onDismiss = { lectureDialog = false to null },
-                onSave = { id, folderKind, folderId, t, v, p, free, th ->
+                onSave = { id, folderKind, folderId, t, v, p, free, th, qMap ->
                     lectureDialog = false to null
-                    change(Api.Job { Api.saveLecture(id, folderKind, folderId, t, v, p, free, th); null }, "Saved.")
+                    change(Api.Job { Api.saveLecture(id, folderKind, folderId, t, v, p, free, th, qMap); null }, "Saved.")
                 },
             )
         }
@@ -445,6 +474,84 @@ class AdminContentActivity : BaseActivity() {
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                     ) { Text("Sync Now") }
+                },
+            )
+        }
+
+        if (showMqTopicDialog) {
+            var chatId by remember { mutableStateOf("") }
+            var t360 by remember { mutableStateOf("") }
+            var t480 by remember { mutableStateOf("") }
+            var t720 by remember { mutableStateOf("") }
+            var t1080 by remember { mutableStateOf("") }
+            var t2k by remember { mutableStateOf("") }
+            var free by remember { mutableStateOf(false) }
+            var skipDup by remember { mutableStateOf(true) }
+            val folderKind = when (lvl) { 3 -> "unit"; 2 -> "subject"; else -> "batch" }
+            val folderId = if (lvl == 0) null else path[lvl - 1]
+            AlertDialog(
+                onDismissRequest = { if (!importingTopic) showMqTopicDialog = false },
+                title = { Text("Multi-Quality TG Topics", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Paste topic IDs or t.me links for each quality you uploaded. Matching videos are grouped automatically.",
+                            color = cs.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp,
+                        )
+                        OutlinedTextField(value = t360, onValueChange = { t360 = it }, label = { Text("360p Topic ID / Link") }, singleLine = true, enabled = !importingTopic, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = t480, onValueChange = { t480 = it }, label = { Text("480p Topic ID / Link") }, singleLine = true, enabled = !importingTopic, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = t720, onValueChange = { t720 = it }, label = { Text("720p Topic ID / Link") }, singleLine = true, enabled = !importingTopic, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = t1080, onValueChange = { t1080 = it }, label = { Text("1080p Topic ID / Link") }, singleLine = true, enabled = !importingTopic, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = t2k, onValueChange = { t2k = it }, label = { Text("2K Topic ID / Link") }, singleLine = true, enabled = !importingTopic, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = chatId, onValueChange = { chatId = it }, label = { Text("Group ID / @username (optional)") }, singleLine = true, enabled = !importingTopic, modifier = Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Free in Demo Mode", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = free, onCheckedChange = { free = it }, enabled = !importingTopic)
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Merge with existing titles", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = skipDup, onCheckedChange = { skipDup = it }, enabled = !importingTopic)
+                        }
+                        if (importingTopic) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.primary)
+                                Text("Grouping & importing...", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                },
+                dismissButton = { TextButton(enabled = !importingTopic, onClick = { showMqTopicDialog = false }) { Text("Cancel") } },
+                confirmButton = {
+                    Button(
+                        enabled = !importingTopic,
+                        onClick = {
+                            val map = mutableMapOf<String, String>()
+                            if (t360.isNotBlank()) map["360p"] = t360.trim()
+                            if (t480.isNotBlank()) map["480p"] = t480.trim()
+                            if (t720.isNotBlank()) map["720p"] = t720.trim()
+                            if (t1080.isNotBlank()) map["1080p"] = t1080.trim()
+                            if (t2k.isNotBlank()) map["2k"] = t2k.trim()
+                            if (map.isEmpty()) { toast("Enter at least one quality topic."); return@Button }
+                            importingTopic = true
+                            run(
+                                Api.Job { Api.importTgMultiQuality(folderKind, folderId, chatId.trim(), map, free, skipDup) },
+                                object : Api.Callback<JsonObject> {
+                                    override fun onSuccess(res: JsonObject) {
+                                        importingTopic = false
+                                        showMqTopicDialog = false
+                                        toast("Added ${Models.num(res, "added")}, updated ${Models.num(res, "updated")} items!")
+                                        load()
+                                    }
+                                    override fun onError(e: Api.ApiException) {
+                                        importingTopic = false
+                                        if (e.unauthorized) toLogin()
+                                        else toast(e.message ?: "Import failed.")
+                                    }
+                                },
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                    ) { Text(if (importingTopic) "Importing..." else "Import All") }
                 },
             )
         }
@@ -565,7 +672,7 @@ class AdminContentActivity : BaseActivity() {
         lvl: Int,
         folderId: Int?,
         onDismiss: () -> Unit,
-        onSave: (Int?, String, Int?, String, String, String, Boolean, String) -> Unit,
+        onSave: (Int?, String, Int?, String, String, String, Boolean, String, Map<String, String>) -> Unit,
     ) {
         val cs = MaterialTheme.colorScheme
         var title by remember(lecture) { mutableStateOf(lecture?.let { Models.str(it, "title") } ?: "") }
@@ -573,6 +680,14 @@ class AdminContentActivity : BaseActivity() {
         var pdf by remember(lecture) { mutableStateOf(lecture?.let { Models.str(it, "pdf_url") } ?: "") }
         var thumb by remember(lecture) { mutableStateOf(lecture?.let { Models.str(it, "thumb_url") } ?: "") }
         var free by remember(lecture) { mutableStateOf(lecture?.let { Models.bool(it, "free") } ?: false) }
+        val initQ = remember(lecture) {
+            if (lecture != null && lecture.has("quality_urls") && lecture.get("quality_urls").isJsonObject) lecture.getAsJsonObject("quality_urls") else JsonObject()
+        }
+        var q360 by remember(lecture) { mutableStateOf(Models.str(initQ, "360p")) }
+        var q480 by remember(lecture) { mutableStateOf(Models.str(initQ, "480p")) }
+        var q720 by remember(lecture) { mutableStateOf(Models.str(initQ, "720p")) }
+        var q1080 by remember(lecture) { mutableStateOf(Models.str(initQ, "1080p")) }
+        var q2k by remember(lecture) { mutableStateOf(Models.str(initQ, "2k")) }
 
         val id: Int? = lecture?.let { Models.num(it, "id") }
         val folderKind = when (lvl) { 3 -> "unit"; 2 -> "subject"; else -> "batch" }
@@ -593,6 +708,12 @@ class AdminContentActivity : BaseActivity() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
                     )
+                    Text("Multi-Quality Links (optional)", color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(value = q360, onValueChange = { q360 = it }, label = { Text("360p Telegram / video link") }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = q480, onValueChange = { q480 = it }, label = { Text("480p Telegram / video link") }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = q720, onValueChange = { q720 = it }, label = { Text("720p Telegram / video link") }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = q1080, onValueChange = { q1080 = it }, label = { Text("1080p Telegram / video link") }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = q2k, onValueChange = { q2k = it }, label = { Text("2K Telegram / video link") }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = pdf, onValueChange = { pdf = it },
                         label = { Text("PDF link (optional)") }, singleLine = true,
@@ -617,7 +738,13 @@ class AdminContentActivity : BaseActivity() {
                     onClick = {
                         val t = title.trim()
                         if (t.isEmpty()) { toast("Enter a title."); return@Button }
-                        onSave(id, folderKind, folderId, t, video.trim(), pdf.trim(), free, thumb.trim())
+                        val qMap = mutableMapOf<String, String>()
+                        if (q360.isNotBlank()) qMap["360p"] = q360.trim()
+                        if (q480.isNotBlank()) qMap["480p"] = q480.trim()
+                        if (q720.isNotBlank()) qMap["720p"] = q720.trim()
+                        if (q1080.isNotBlank()) qMap["1080p"] = q1080.trim()
+                        if (q2k.isNotBlank()) qMap["2k"] = q2k.trim()
+                        onSave(id, folderKind, folderId, t, video.trim(), pdf.trim(), free, thumb.trim(), qMap)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                 ) { Text("Save") }

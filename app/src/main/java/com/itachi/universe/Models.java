@@ -19,6 +19,7 @@ public final class Models {
         public boolean hasVideo, hasPdf, free;
         public int duration;   // seconds, 0 = not known yet
         public String thumbV = "";   // changes when the admin sets another thumbnail link; empty = none
+        public List<String> qualities = new ArrayList<>();
     }
 
     public static class UnitItem {
@@ -47,6 +48,7 @@ public final class Models {
     public static class Batch {
         public String name;
         public int id;
+        public String category = "courses";
         public String thumbV = "";
         public int tint;
         public List<Subject> subjects = new ArrayList<>();
@@ -212,6 +214,11 @@ public final class Models {
             lec.free = bool(l, "free");
             lec.duration = num(l, "duration");
             lec.thumbV = str(l, "thumb_v");
+            if (l.has("qualities") && l.get("qualities").isJsonArray()) {
+                for (JsonElement qe : l.getAsJsonArray("qualities")) {
+                    if (qe != null && !qe.isJsonNull()) lec.qualities.add(qe.getAsString());
+                }
+            }
             into.lectures.add(lec);
         }
     }
@@ -223,9 +230,11 @@ public final class Models {
             Batch batch = new Batch();
             batch.name = str(b, "name");
             batch.id = num(b, "id");
+            String cat = str(b, "category");
+            batch.category = (cat == null || cat.isEmpty()) ? "courses" : cat.toLowerCase();
             batch.thumbV = str(b, "thumb_v");
             batch.tint = TINTS[bi % 4];
-            batch.direct.name = "Lectures";
+            batch.direct.name = "Videos";
             readLectures(b, batch.direct);
             JsonArray subjects = b.getAsJsonArray("subjects");
             for (int si = 0; si < subjects.size(); si++) {
@@ -235,7 +244,7 @@ public final class Models {
                 subject.id = num(s, "id");
                 subject.thumbV = str(s, "thumb_v");
                 subject.tint = TINTS[si % 4];
-                subject.direct.name = "Lectures";
+                subject.direct.name = "Videos";
                 readLectures(s, subject.direct);
                 for (JsonElement ue : s.getAsJsonArray("units")) {
                     JsonObject u = ue.getAsJsonObject();

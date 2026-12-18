@@ -45,15 +45,15 @@ class SubjectsActivity : BaseActivity() {
         val glassOn = LiquidFx.enabled(this)
         setContent {
             ItachiTheme(dark) {
-                ScreenScaffold(glassOn, "Batch", batch.name, { finish() }) { pad ->
+                ScreenScaffold(glassOn, batch.category.replaceFirstChar { it.uppercase() }, batch.name, { finish() }) { pad ->
                     val study = rememberStudyFolderData(batchId = batch.id, reloadKey = resumed)
                     LazyColumn(androidx.compose.ui.Modifier, contentPadding = pad) {
-                        if (batch.subjects.isNotEmpty()) item { SectionTitle("Subjects") }
+                        if (batch.subjects.isNotEmpty()) item { SectionTitle("Folders") }
                         batch.subjects.forEachIndexed { si, s ->
                             item(key = "s${s.id}") {
                                 FolderCard(
                                     title = s.name,
-                                    pills = listOf("${s.units.size} units", "${s.lectures()} lectures"),
+                                    pills = listOf("${s.units.size} subfolders", "${s.lectures()} videos"),
                                     kind = "subject", id = s.id, thumbV = s.thumbV,
                                     tint = Color(s.tint or 0xFF000000.toInt()),
                                     icon = if (si % 2 == 0) R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,
@@ -65,7 +65,7 @@ class SubjectsActivity : BaseActivity() {
                             }
                         }
                         if (batch.direct.lectures.isNotEmpty()) {
-                            if (batch.subjects.isNotEmpty()) item { SectionTitle("Lectures") }
+                            if (batch.subjects.isNotEmpty()) item { SectionTitle("Videos") }
                             batch.direct.lectures.forEach { l ->
                                 item(key = "l${l.id}") {
                                     LectureRowCard(l, cards!!, dl.value, Modifier.padding(bottom = 12.dp))

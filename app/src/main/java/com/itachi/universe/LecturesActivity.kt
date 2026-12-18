@@ -56,8 +56,8 @@ class LecturesActivity : BaseActivity() {
             finish(); return
         }
         cards = LectureCards(this, subject, unit, batchDirect)
-        val caption = if (si < 0) "Batch" else if (ui < 0) subject.name else subject.name + " / Unit " + (ui + 1)
-        val title = if (si < 0) subject.name else if (ui < 0) "Lectures" else unit.name
+        val caption = if (si < 0) batch.category.replaceFirstChar { it.uppercase() } else if (ui < 0) subject.name else subject.name + " / Subfolder " + (ui + 1)
+        val title = if (si < 0) subject.name else if (ui < 0) "Videos" else unit.name
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val dark = UI.dark(this)
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -116,7 +116,7 @@ class LecturesActivity : BaseActivity() {
                         }
                     }
                     if (page == 0 && hasStudy && list.isNotEmpty()) {
-                        item(key = "u_sec_lecs") { SectionTitle("Lectures") }
+                        item(key = "u_sec_lecs") { SectionTitle("Videos") }
                     }
                     items(list, key = { "$page-${it.id}" }) { l ->
                         if (page == 2) PdfRowCard(l, cards, tick, Modifier.padding(bottom = 12.dp))

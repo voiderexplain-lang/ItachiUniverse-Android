@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -57,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +90,7 @@ class HomeActivity : BaseActivity() {
     private var glassOn by mutableStateOf(true)
     private var aboutDoc by mutableStateOf<JsonObject?>(null)
     private var aboutError by mutableStateOf<String?>(null)
+    private var selectedCategory by mutableStateOf<String?>(null)
 
     private fun refresh() { if (alive()) version++ }
 
@@ -297,13 +300,13 @@ class HomeActivity : BaseActivity() {
                 }
             }
         } else if (Catalog.batches.isEmpty()) {
-            item(key = "none$v") { Text("No batches yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item(key = "none$v") { Text("Nothing here yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
             Catalog.batches.forEachIndexed { index, b ->
                 item(key = "b${b.id}") {
                     FolderCard(
                         title = b.name,
-                        pills = listOf("${b.subjects.size} subjects", "${b.lectures()} lectures"),
+                        pills = listOf("${b.subjects.size} folders", "${b.lectures()} videos"),
                         kind = "batch", id = b.id, thumbV = b.thumbV,
                         tint = Color(b.tint or 0xFF000000.toInt()),
                         icon = if (index % 2 == 0) R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,
@@ -346,7 +349,7 @@ class HomeActivity : BaseActivity() {
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             MIcon(R.drawable.m_magnify, cs.onSurfaceVariant, 22.dp)
-                            Text(RemoteConfig.text("home_search_hint", "Search lectures"), color = cs.onSurfaceVariant, fontSize = 15.sp)
+                            Text(run { val h = RemoteConfig.text("home_search_hint", "Search"); if (h.equals("Search lectures", ignoreCase = true)) "Search" else h }, color = cs.onSurfaceVariant, fontSize = 15.sp)
                         }
                     }
                     announce?.let { (text, link) ->
@@ -377,14 +380,318 @@ class HomeActivity : BaseActivity() {
                                     .clickable { startActivity(Intent(this@HomeActivity, KeyActivity::class.java)) }.padding(16.dp),
                             ) {
                                 Text(RemoteConfig.text("home_demo_title", "You are in Demo Mode"), color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                Text(RemoteConfig.text("home_demo_subtitle", "Only free lectures are unlocked. Tap to enter your premium key."), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                                Text(RemoteConfig.text("home_demo_subtitle", "Only free items are unlocked. Tap to enter your premium key."), color = cs.onSurfaceVariant, fontSize = 13.sp)
                                 TextButton({ startActivity(Intent(this@HomeActivity, LoginActivity::class.java)) }) { Text(RemoteConfig.text("home_demo_login_btn", "Log in with your password")) }
                             }
                         }
                     }
-                    item { SectionTitle(RemoteConfig.text("home_batches_title", "Your batches")) }
-                    batches()
+                    if (selectedCategory == null) {
+                        item(key = "sec_explore") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 12.dp, top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Explore",
+                                    color = cs.onSurface,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = DisplayFont,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    "See All",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.clickable { selectedCategory = "all" },
+                                )
+                            }
+                        }
+                        item(key = "hub_grid") {
+                            val hubItems = listOf(
+                                Triple("courses", "Courses", "Study"),
+                                Triple("anime", "Anime", "Series"),
+                                Triple("movies", "Movies", "Cinema"),
+                                Triple("drama", "Drama", "Shows"),
+                                Triple("ebooks", "eBooks", "Read"),
+                                Triple("more", "More", "Coming Soon"),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                hubItems.chunked(2).forEach { rowItems ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        rowItems.forEach { (key, title, badge) ->
+                                            val count = remember(version, Catalog.batches.size) {
+                                                Catalog.batches.count { it.category.equals(key, ignoreCase = true) }
+                                            }
+                                            GlassHubCard(
+                                                key = key,
+                                                title = title,
+                                                subtitle = if (count > 0 && key != "more") "$badge • $count" else badge,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { selectedCategory = key },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val activeCat = selectedCategory ?: "all"
+                        val catTitle = when (activeCat) {
+                            "courses" -> "Courses"
+                            "anime" -> "Anime"
+                            "movies" -> "Movies"
+                            "drama" -> "Drama"
+                            "ebooks" -> "eBooks"
+                            "more" -> "More"
+                            else -> "All Collections"
+                        }
+                        item(key = "cat_hdr") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 12.dp, top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    Modifier.size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(cs.surfaceContainerHigh)
+                                        .outlined(CircleShape)
+                                        .clickable { selectedCategory = null },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MIcon(R.drawable.m_arrow_left, cs.onSurface, 18.dp)
+                                }
+                                Text(
+                                    catTitle,
+                                    color = cs.onSurface,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFamily = DisplayFont,
+                                )
+                            }
+                        }
+                        val filtered = Catalog.batches.mapIndexedNotNull { idx, b ->
+                            if (activeCat == "all" || b.category.equals(activeCat, ignoreCase = true)) idx to b else null
+                        }
+                        if (Catalog.loading && Catalog.batches.isEmpty()) {
+                            item(key = "cat_load") {
+                                Box(Modifier.fillMaxWidth().padding(top = 36.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator()
+                                }
+                            }
+                        } else if (filtered.isEmpty()) {
+                            item(key = "cat_empty") {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(top = 28.dp)
+                                        .background(cs.surfaceContainerHigh.copy(alpha = 0.72f), RoundedCornerShape(24.dp))
+                                        .outlined(RoundedCornerShape(24.dp))
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        if (activeCat == "more") "Coming Soon" else "No $catTitle yet",
+                                        color = cs.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = DisplayFont,
+                                    )
+                                    Text(
+                                        "New content added in Admin Panel under $catTitle will appear here.",
+                                        color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        } else {
+                            val isVisualPoster = activeCat in listOf("anime", "movies", "drama")
+                            if (isVisualPoster) {
+                                filtered.chunked(2).forEach { pair ->
+                                    item(key = "p_${pair.first().second.id}") {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            pair.forEach { (idx, b) ->
+                                                PosterBatchCard(
+                                                    batch = b,
+                                                    onClick = { openBatch(idx) },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            } else {
+                                filtered.forEach { (idx, b) ->
+                                    item(key = "cb_${b.id}") {
+                                        FolderCard(
+                                            title = b.name,
+                                            pills = listOf("${b.subjects.size} folders", "${b.lectures()} videos"),
+                                            kind = "batch", id = b.id, thumbV = b.thumbV,
+                                            tint = Color(b.tint or 0xFF000000.toInt()),
+                                            icon = if (activeCat == "ebooks") R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,
+                                            onClick = { openBatch(idx) },
+                                            modifier = Modifier.padding(bottom = 12.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun GlassHubCard(
+        key: String,
+        title: String,
+        subtitle: String,
+        onClick: () -> Unit,
+        modifier: Modifier = Modifier,
+    ) {
+        val cs = MaterialTheme.colorScheme
+        val isMore = key == "more"
+        val grad = when (key) {
+            "courses" -> listOf(Color(0xFFB3304C), Color(0xFF4C3A6D))
+            "anime" -> listOf(Color(0xFFD63B52), Color(0xFF6B3AA8))
+            "movies" -> listOf(Color(0xFF9F283B), Color(0xFF6E4B28))
+            "drama" -> listOf(Color(0xFFAD5D67), Color(0xFF4E2A4D))
+            "ebooks" -> listOf(Color(0xFFC9686B), Color(0xFF64223B))
+            else -> listOf(cs.surfaceContainerHigh.copy(alpha = 0.85f), cs.surfaceContainer.copy(alpha = 0.85f))
+        }
+        val iconRes = when (key) {
+            "courses" -> R.drawable.m_book_open_variant_outline
+            "anime" -> R.drawable.m_play
+            "movies" -> R.drawable.m_play
+            "drama" -> R.drawable.m_folder_outline
+            "ebooks" -> R.drawable.m_book_open_variant
+            else -> R.drawable.m_folder_outline
+        }
+        val shape = RoundedCornerShape(24.dp)
+        Box(
+            modifier = modifier
+                .aspectRatio(0.95f)
+                .clip(shape)
+                .background(Brush.linearGradient(grad))
+                .border(
+                    width = 1.dp,
+                    color = if (isMore) cs.outlineVariant.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.30f),
+                    shape = shape,
+                )
+                .clickable(onClick = onClick)
+                .padding(16.dp),
+        ) {
+            // Subtle glossy top highlight
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(48.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = if (isMore) 0.14f else 0.18f), Color.Transparent)
+                        )
+                    )
+            )
+            // Center translucent icon badge
+            Box(
+                Modifier.align(Alignment.Center)
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (isMore) cs.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.20f))
+                    .border(
+                        1.dp,
+                        if (isMore) cs.outlineVariant.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.35f),
+                        RoundedCornerShape(18.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isMore) {
+                    Text("+", color = cs.primary, fontSize = 28.sp, fontWeight = FontWeight.Light)
+                } else {
+                    MIcon(iconRes, Color.White, 28.dp)
+                }
+            }
+            Column(
+                Modifier.align(Alignment.BottomStart),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    title,
+                    color = if (isMore) cs.onSurface else Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = DisplayFont,
+                )
+                Text(
+                    subtitle,
+                    color = if (isMore) cs.onSurfaceVariant else Color.White.copy(alpha = 0.92f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .background(
+                            if (isMore) cs.surface.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.22f),
+                            RoundedCornerShape(50),
+                        )
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun PosterBatchCard(
+        batch: Models.Batch,
+        onClick: () -> Unit,
+        modifier: Modifier = Modifier,
+    ) {
+        val ctx = LocalContext.current
+        var bmp by remember(batch.id, batch.thumbV) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(batch.id, batch.thumbV) {
+            if (batch.thumbV.isNotEmpty()) {
+                Thumbs.loadFolderBitmap(ctx, "batch", batch.id, batch.thumbV) { bmp = it }
+            }
+        }
+        val shape = RoundedCornerShape(22.dp)
+        Box(
+            modifier = modifier
+                .aspectRatio(0.76f)
+                .clip(shape)
+                .background(Color(batch.tint or 0xFF000000.toInt()))
+                .border(1.dp, Color.White.copy(alpha = 0.24f), shape)
+                .clickable(onClick = onClick),
+        ) {
+            bmp?.let {
+                Image(
+                    bitmap = it.asImageBitmap(),
+                    contentDescription = batch.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)))
+                )
+            )
+            Column(
+                Modifier.align(Alignment.BottomStart).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    batch.name,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = DisplayFont,
+                    maxLines = 2,
+                )
+                Text(
+                    "${batch.lectures()} videos",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                )
             }
         }
     }
