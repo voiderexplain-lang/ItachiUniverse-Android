@@ -132,6 +132,9 @@ class AdminAppControlActivity : BaseActivity() {
         var enableSavedTab by remember { mutableStateOf(true) }
         var enableCopyStream by remember { mutableStateOf(true) }
         var enableDemoMode by remember { mutableStateOf(true) }
+        val catDlKeys = remember { listOf("courses" to "Courses", "anime" to "Anime", "movies" to "Movies", "drama" to "Drama", "ebooks" to "eBooks", "more" to "More") }
+        val dlAppMap = remember { mutableStateMapOf("courses" to true, "anime" to false, "movies" to false, "drama" to false, "ebooks" to true, "more" to true) }
+        val dlTgMap = remember { mutableStateMapOf("courses" to false, "anime" to true, "movies" to true, "drama" to true, "ebooks" to false, "more" to false) }
 
         // Maintenance & Update
         var maintenanceMode by remember { mutableStateOf(false) }
@@ -174,6 +177,11 @@ class AdminAppControlActivity : BaseActivity() {
             enableSavedTab = b("enable_saved_tab", true)
             enableCopyStream = b("enable_copy_stream_url", true)
             enableDemoMode = b("enable_demo_mode", true)
+            for ((ck, _) in catDlKeys) {
+                val appDef = ck in listOf("courses", "ebooks", "more")
+                dlAppMap[ck] = b("dl_app_$ck", appDef)
+                dlTgMap[ck] = b("dl_tg_$ck", !appDef)
+            }
 
             maintenanceMode = b("maintenance_mode", false)
             maintenanceTitle = s("maintenance_title", "App Under Maintenance")
@@ -234,6 +242,10 @@ class AdminAppControlActivity : BaseActivity() {
             obj.addProperty("enable_saved_tab", enableSavedTab)
             obj.addProperty("enable_copy_stream_url", enableCopyStream)
             obj.addProperty("enable_demo_mode", enableDemoMode)
+            for ((ck, _) in catDlKeys) {
+                obj.addProperty("dl_app_$ck", dlAppMap[ck] ?: true)
+                obj.addProperty("dl_tg_$ck", dlTgMap[ck] ?: false)
+            }
 
             obj.addProperty("maintenance_mode", maintenanceMode)
             obj.addProperty("maintenance_title", maintenanceTitle.trim())
@@ -541,6 +553,24 @@ class AdminAppControlActivity : BaseActivity() {
                                         "Display Demo Mode card on Home screen for free users",
                                         enableDemoMode,
                                     ) { enableDemoMode = it }
+                                }
+                            }
+                            item { SectionTitle("Per-Category Download Mode") }
+                            item {
+                                ControlCard {
+                                    catDlKeys.forEach { (ck, cl) ->
+                                        Text(cl, color = cs.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        ToggleRow(
+                                            "$cl: Download in App",
+                                            "Allow saving $cl videos directly inside the app",
+                                            dlAppMap[ck] ?: true,
+                                        ) { dlAppMap[ck] = it }
+                                        ToggleRow(
+                                            "$cl: Download by Telegram",
+                                            "Redirect $cl downloads to your OTP Telegram bot to send files",
+                                            dlTgMap[ck] ?: false,
+                                        ) { dlTgMap[ck] = it }
+                                    }
                                 }
                             }
                         }

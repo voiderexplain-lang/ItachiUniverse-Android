@@ -66,6 +66,39 @@ public class LectureCards {
             return;
         }
         a.toast("Download started. It is saved privately inside the app.");
+        String cat = "courses";
+        for (Models.Batch b : Catalog.batches) {
+            if (b.name != null && b.name.equals(subject != null ? subject.name : "")) { cat = b.category; break; }
+            for (Models.Subject s : b.subjects) {
+                if (s == subject || (s.name != null && subject != null && s.name.equals(subject.name))) { cat = b.category; break; }
+            }
+        }
+        boolean allowApp = RemoteConfig.categoryDownloadInApp(cat);
+        boolean allowTg = RemoteConfig.categoryDownloadByTelegram(cat);
+        if (allowTg && !allowApp) {
+            String bot = RemoteConfig.otpBotUsername();
+            if (bot.isEmpty()) { a.toast("Telegram download bot not configured."); return; }
+            try {
+                a.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/" + bot + "?start=dl_" + l.id)));
+            } catch (Exception ex) { a.toast("Could not open Telegram."); }
+            return;
+        }
+        if (allowTg && allowApp) {
+            new GlassDialog.Builder(a)
+                .setTitle("Download")
+                .setMessage("Choose how you want to download this video:")
+                .setPositiveButton("In App", (d, w) -> Downloads.start(a, l.id, l.title, folderLabel(), l.hasPdf, msg -> { if (a.alive()) a.toast(msg); }))
+                .setNegativeButton("Via Telegram", (d, w) -> {
+                    String bot = RemoteConfig.otpBotUsername();
+                    if (bot.isEmpty()) { a.toast("Telegram download bot not configured."); return; }
+                    try { a.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/" + bot + "?start=dl_" + l.id))); }
+                    catch (Exception ex) { a.toast("Could not open Telegram."); }
+                })
+                .setNeutralButton("Cancel", null)
+                .show();
+            return;
+        }
+        if (!allowApp) { a.toast("Downloads are turned off for this category."); return; }
         Downloads.start(a, l.id, l.title, folderLabel(), l.hasPdf, msg -> { if (a.alive()) a.toast(msg); });
     }
 

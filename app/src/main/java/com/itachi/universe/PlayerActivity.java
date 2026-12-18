@@ -783,7 +783,7 @@ public class PlayerActivity extends BaseActivity {
         ProgressBar spin = new ProgressBar(this);
         spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(m3Primary()));
         loadBox.addView(spin, UI.lp(-2, -2));
-        TextView loadTv = UI.tv(this, "Loading secure video...", 13, true, Color.WHITE);
+        TextView loadTv = UI.tv(this, "Decrypting video...", 13, true, Color.WHITE);
         loadTv.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams ltp = new LinearLayout.LayoutParams(-2, -2);
         ltp.topMargin = UI.dp(this, 10);

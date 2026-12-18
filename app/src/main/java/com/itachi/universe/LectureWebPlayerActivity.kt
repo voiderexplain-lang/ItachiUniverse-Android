@@ -361,7 +361,7 @@ class LectureWebPlayerActivity : BaseActivity() {
                         CircularProgressIndicator(color = cs.primary)
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "Loading secure video...",
+                            "Decrypting video...",
                             color = androidx.compose.ui.graphics.Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,

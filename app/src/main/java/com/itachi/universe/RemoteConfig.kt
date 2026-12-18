@@ -187,4 +187,18 @@ object RemoteConfig {
     @JvmStatic fun webShellEnabled(): Boolean = bool("web_shell_enabled", false)
     @JvmStatic fun webLecturePlayerEnabled(): Boolean = bool("web_lecture_player_enabled", false)
     @JvmStatic fun webShellUrl(): String = rawStr("web_shell_url", "").trim()
+
+    @JvmStatic fun otpBotUsername(): String = rawStr("otp_bot_username", "").trim().removePrefix("@")
+
+    @JvmStatic fun categoryDownloadInApp(cat: String?): Boolean {
+        val c = (cat ?: "courses").lowercase().trim()
+        val def = c in listOf("courses", "ebooks", "more")
+        return bool("dl_app_$c", def)
+    }
+
+    @JvmStatic fun categoryDownloadByTelegram(cat: String?): Boolean {
+        val c = (cat ?: "courses").lowercase().trim()
+        val def = c in listOf("anime", "movies", "drama")
+        return bool("dl_tg_$c", def)
+    }
 }

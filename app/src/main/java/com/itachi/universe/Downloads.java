@@ -201,8 +201,8 @@ public final class Downloads {
             boolean resumed = resp.code() == 206 && have > 0;
             if (!resumed) have = 0;
             long total = resp.body().contentLength() + have;
-            try (InputStream in = resp.body().byteStream(); FileOutputStream out = new FileOutputStream(part, resumed)) {
-                byte[] buf = new byte[65536];
+            try (InputStream in = resp.body().byteStream(); java.io.OutputStream out = new java.io.BufferedOutputStream(new FileOutputStream(part, resumed), 262144)) {
+                byte[] buf = new byte[262144];
                 long done = have;
                 int n, last = -1;
                 long tick = System.currentTimeMillis(), tickBytes = done, bps = 0;

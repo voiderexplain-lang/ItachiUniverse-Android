@@ -403,7 +403,7 @@ class HomeActivity : BaseActivity() {
                                     "See All",
                                     color = cs.onSurfaceVariant,
                                     fontSize = 13.sp,
-                                    modifier = Modifier.clickable { selectedCategory = "all" },
+                                    modifier = Modifier.clickable { startActivity(Intent(this@HomeActivity, CategoryActivity::class.java).putExtra("cat", "all")) },
                                 )
                             }
                         }
@@ -431,7 +431,7 @@ class HomeActivity : BaseActivity() {
                                                 title = title,
                                                 subtitle = if (count > 0 && key != "more") "$badge • $count" else badge,
                                                 modifier = Modifier.weight(1f),
-                                                onClick = { selectedCategory = key },
+                                                onClick = { startActivity(Intent(this@HomeActivity, CategoryActivity::class.java).putExtra("cat", key)) },
                                             )
                                         }
                                     }
@@ -554,15 +554,26 @@ class HomeActivity : BaseActivity() {
         modifier: Modifier = Modifier,
     ) {
         val cs = MaterialTheme.colorScheme
+        val isDark = UI.dark(this@HomeActivity)
         val isMore = key == "more"
-        val grad = when (key) {
-            "courses" -> listOf(Color(0xFFB3304C), Color(0xFF4C3A6D))
-            "anime" -> listOf(Color(0xFFD63B52), Color(0xFF6B3AA8))
-            "movies" -> listOf(Color(0xFF9F283B), Color(0xFF6E4B28))
-            "drama" -> listOf(Color(0xFFAD5D67), Color(0xFF4E2A4D))
-            "ebooks" -> listOf(Color(0xFFC9686B), Color(0xFF64223B))
-            else -> listOf(cs.surfaceContainerHigh.copy(alpha = 0.85f), cs.surfaceContainer.copy(alpha = 0.85f))
+        val accentGrad = when (key) {
+            "courses" -> listOf(Color(0xFFE53955), Color(0xFFA81D3A))
+            "anime" -> listOf(Color(0xFFD946EF), Color(0xFF7C3AED))
+            "movies" -> listOf(Color(0xFFEA580C), Color(0xFF9F1239))
+            "drama" -> listOf(Color(0xFFDB2777), Color(0xFF6B21A8))
+            "ebooks" -> listOf(Color(0xFFF43F5E), Color(0xFFBE123C))
+            else -> listOf(Color(0xFF94A3B8), Color(0xFF64748B))
         }
+        val glowColor = accentGrad.first().copy(alpha = if (isDark) 0.16f else 0.10f)
+        val glassBg = if (isDark) {
+            listOf(Color(0xFF23222A).copy(alpha = 0.86f), Color(0xFF19181F).copy(alpha = 0.90f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.88f), Color(0xFFFDF7F8).copy(alpha = 0.72f))
+        }
+        val rimBrush = Brush.linearGradient(
+            if (isDark) listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.06f))
+            else listOf(Color.White.copy(alpha = 0.96f), accentGrad.first().copy(alpha = 0.16f))
+        )
         val iconRes = when (key) {
             "courses" -> R.drawable.m_book_open_variant_outline
             "anime" -> R.drawable.m_play
@@ -571,25 +582,25 @@ class HomeActivity : BaseActivity() {
             "ebooks" -> R.drawable.m_book_open_variant
             else -> R.drawable.m_folder_outline
         }
-        val shape = RoundedCornerShape(24.dp)
+        val shape = RoundedCornerShape(26.dp)
         Box(
             modifier = modifier
-                .aspectRatio(0.95f)
+                .aspectRatio(0.96f)
                 .clip(shape)
-                .background(Brush.linearGradient(grad))
-                .border(
-                    width = 1.dp,
-                    color = if (isMore) cs.outlineVariant.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.32f),
-                    shape = shape,
-                )
+                .background(Brush.linearGradient(glassBg))
+                .border(width = 1.2.dp, brush = rimBrush, shape = shape)
                 .clickable(onClick = onClick),
         ) {
-            // Smooth edge-to-edge glossy sheen at top
             Box(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(56.dp)
+                Modifier.fillMaxSize().background(
+                    Brush.radialGradient(colors = listOf(glowColor, Color.Transparent), radius = 320f)
+                )
+            )
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(42.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = if (isMore) 0.14f else 0.18f), Color.Transparent)
+                            listOf(Color.White.copy(alpha = if (isDark) 0.10f else 0.55f), Color.Transparent)
                         )
                     )
             )
@@ -599,41 +610,40 @@ class HomeActivity : BaseActivity() {
             ) {
                 Box(
                     Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(if (isMore) cs.surface.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.22f))
-                        .border(
-                            1.dp,
-                            if (isMore) cs.outlineVariant.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.38f),
-                            RoundedCornerShape(15.dp),
-                        ),
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (isMore) Brush.linearGradient(listOf(cs.surfaceContainerHighest, cs.surfaceContainer))
+                            else Brush.linearGradient(accentGrad)
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.48f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isMore) {
-                        Text("+", color = cs.primary, fontSize = 26.sp, fontWeight = FontWeight.Light)
+                        Text("+", color = cs.onSurfaceVariant, fontSize = 26.sp, fontWeight = FontWeight.Medium)
                     } else {
-                        MIcon(iconRes, Color.White, 24.dp)
+                        MIcon(iconRes, Color.White, 25.dp)
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         title,
-                        color = if (isMore) cs.onSurface else Color.White,
+                        color = cs.onSurface,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         fontFamily = DisplayFont,
                     )
                     Text(
                         subtitle,
-                        color = if (isMore) cs.onSurfaceVariant else Color.White.copy(alpha = 0.92f),
+                        color = cs.onSurfaceVariant,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .background(
-                                if (isMore) cs.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.22f),
+                                if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),
                                 RoundedCornerShape(50),
                             )
-                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
                     )
                 }
             }
