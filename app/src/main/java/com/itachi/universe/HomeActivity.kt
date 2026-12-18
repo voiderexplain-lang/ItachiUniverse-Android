@@ -579,63 +579,63 @@ class HomeActivity : BaseActivity() {
                 .background(Brush.linearGradient(grad))
                 .border(
                     width = 1.dp,
-                    color = if (isMore) cs.outlineVariant.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.30f),
+                    color = if (isMore) cs.outlineVariant.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.32f),
                     shape = shape,
                 )
-                .clickable(onClick = onClick)
-                .padding(16.dp),
+                .clickable(onClick = onClick),
         ) {
-            // Subtle glossy top highlight
+            // Smooth edge-to-edge glossy sheen at top
             Box(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(48.dp)
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(56.dp)
                     .background(
                         Brush.verticalGradient(
                             listOf(Color.White.copy(alpha = if (isMore) 0.14f else 0.18f), Color.Transparent)
                         )
                     )
             )
-            // Center translucent icon badge
-            Box(
-                Modifier.align(Alignment.Center)
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (isMore) cs.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.20f))
-                    .border(
-                        1.dp,
-                        if (isMore) cs.outlineVariant.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.35f),
-                        RoundedCornerShape(18.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isMore) {
-                    Text("+", color = cs.primary, fontSize = 28.sp, fontWeight = FontWeight.Light)
-                } else {
-                    MIcon(iconRes, Color.White, 28.dp)
-                }
-            }
             Column(
-                Modifier.align(Alignment.BottomStart),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    title,
-                    color = if (isMore) cs.onSurface else Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = DisplayFont,
-                )
-                Text(
-                    subtitle,
-                    color = if (isMore) cs.onSurfaceVariant else Color.White.copy(alpha = 0.92f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .background(
-                            if (isMore) cs.surface.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.22f),
-                            RoundedCornerShape(50),
-                        )
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(if (isMore) cs.surface.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.22f))
+                        .border(
+                            1.dp,
+                            if (isMore) cs.outlineVariant.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.38f),
+                            RoundedCornerShape(15.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isMore) {
+                        Text("+", color = cs.primary, fontSize = 26.sp, fontWeight = FontWeight.Light)
+                    } else {
+                        MIcon(iconRes, Color.White, 24.dp)
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        title,
+                        color = if (isMore) cs.onSurface else Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = DisplayFont,
+                    )
+                    Text(
+                        subtitle,
+                        color = if (isMore) cs.onSurfaceVariant else Color.White.copy(alpha = 0.92f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .background(
+                                if (isMore) cs.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.22f),
+                                RoundedCornerShape(50),
+                            )
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
             }
         }
     }
