@@ -87,7 +87,7 @@ public class YtControls extends FrameLayout {
     private LinearLayout topBar, bottomBar;
     private ImageView playBtn, volBtn, fsBtn, settingsBtn;
     private boolean muted = false;
-    private TextView timeView, speedBtn, qualBtn, hdBadge, copyUrlBtn, hud, unlockPill;
+    private TextView timeView, speedBtn, qualBtn, audioBtn, subBtn, hdBadge, copyUrlBtn, hud, unlockPill;
     private Runnable onCopyStreamUrl;
     private TextView leftFlash, rightFlash;
     private SeekBar seek;
@@ -569,6 +569,12 @@ public class YtControls extends FrameLayout {
         speedBtn.setOnClickListener(v -> showSpeedMenu());
         qualBtn = pillLabel("Auto", 48);
         qualBtn.setOnClickListener(v -> showQualityMenu());
+        audioBtn = pillLabel("Audio", 48);
+        audioBtn.setVisibility(View.GONE);
+        audioBtn.setOnClickListener(v -> showAudioMenu());
+        subBtn = pillLabel("CC", 36);
+        subBtn.setVisibility(View.GONE);
+        subBtn.setOnClickListener(v -> showSubtitleMenu());
 
         if (simpleP2) {
             volBtn = new ImageView(c);
@@ -597,6 +603,14 @@ public class YtControls extends FrameLayout {
             LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-2, dp(26));
             spLp.rightMargin = dp(6);
             infoRow.addView(speedBtn, spLp);
+
+            LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(-2, dp(26));
+            aLp.rightMargin = dp(6);
+            infoRow.addView(audioBtn, aLp);
+
+            LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(-2, dp(26));
+            ccLp.rightMargin = dp(6);
+            infoRow.addView(subBtn, ccLp);
 
             LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-2, dp(26));
             qLp.rightMargin = dp(6);
@@ -977,6 +991,7 @@ public class YtControls extends FrameLayout {
     }
 
     private void refreshExoQualityButton() {
+        refreshTrackButtons();
         if (exo == null || qualBtn == null) return;
         List<Integer> heights = new ArrayList<>();
         List<String> labels = new ArrayList<>();
@@ -1091,6 +1106,151 @@ public class YtControls extends FrameLayout {
         collectExoQualities(heights, exoLabels, exoSubs, overrides);
         showHud(heights.isEmpty() ? "Quality is not available yet" : "Single quality (" + exoLabels.get(0) + ")", 1400);
         scheduleHide();
+    }
+
+    private static String niceLang(String raw, int fallbackIdx, String prefix) {
+        if (raw == null || raw.trim().isEmpty() || "und".equalsIgnoreCase(raw.trim())) {
+            return prefix + " " + (fallbackIdx + 1);
+        }
+        String code = raw.trim();
+        try {
+            java.util.Locale loc = java.util.Locale.forLanguageTag(code);
+            String name = loc.getDisplayLanguage(java.util.Locale.ENGLISH);
+            if (name != null && !name.isEmpty() && !name.equalsIgnoreCase("und")) return name;
+        } catch (Exception ignored) {}
+        return code.toUpperCase(java.util.Locale.US);
+    }
+
+    public void refreshTrackButtons() {
+        if (exo == null) {
+            if (audioBtn != null) audioBtn.setVisibility(View.GONE);
+            if (subBtn != null) subBtn.setVisibility(View.GONE);
+            return;
+        }
+        int audioCount = 0;
+        int subCount = 0;
+        boolean subSelected = false;
+        Tracks tracks = exo.getCurrentTracks();
+        if (tracks != null) {
+            for (Tracks.Group g : tracks.getGroups()) {
+                if (g.getType() == C.TRACK_TYPE_AUDIO) {
+                    for (int i = 0; i < g.length; i++) if (g.isTrackSupported(i)) audioCount++;
+                } else if (g.getType() == C.TRACK_TYPE_TEXT) {
+                    for (int i = 0; i < g.length; i++) {
+                        if (g.isTrackSupported(i)) {
+                            subCount++;
+                            if (g.isTrackSelected(i)) subSelected = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (audioBtn != null) {
+            audioBtn.setVisibility(audioCount > 1 ? View.VISIBLE : View.GONE);
+            stylePill(audioBtn, audioCount > 1);
+        }
+        if (subBtn != null) {
+            boolean subDisabled = exo.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
+            subBtn.setVisibility(subCount > 0 ? View.VISIBLE : View.GONE);
+            stylePill(subBtn, subCount > 0 && subSelected && !subDisabled);
+            subBtn.setText((subCount > 0 && subSelected && !subDisabled) ? "CC ON" : "CC");
+        }
+    }
+
+    private void showAudioMenu() {
+        if (exo == null) return;
+        List<String> labels = new ArrayList<>();
+        List<String> subs = new ArrayList<>();
+        List<TrackSelectionOverride> overrides = new ArrayList<>();
+        int selected = 0;
+        Tracks tracks = exo.getCurrentTracks();
+        if (tracks != null) {
+            for (Tracks.Group g : tracks.getGroups()) {
+                if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+                for (int i = 0; i < g.length; i++) {
+                    if (!g.isTrackSupported(i)) continue;
+                    Format f = g.getTrackFormat(i);
+                    String base = (f.label != null && !f.label.trim().isEmpty())
+                            ? f.label.trim()
+                            : niceLang(f.language, labels.size(), "Audio Track");
+                    String ch = f.channelCount > 2 ? f.channelCount + "ch" : (f.channelCount == 2 ? "Stereo" : "Mono");
+                    if (g.isTrackSelected(i)) selected = labels.size();
+                    labels.add(base);
+                    subs.add(f.language != null && !f.language.isEmpty() ? f.language.toUpperCase(java.util.Locale.US) + " • " + ch : ch);
+                    overrides.add(new TrackSelectionOverride(g.getMediaTrackGroup(), java.util.Collections.singletonList(i)));
+                }
+            }
+        }
+        if (labels.isEmpty()) {
+            showHud("No alternate audio tracks found", 1200);
+            return;
+        }
+        GlassDialog.menu(act, "Audio Track (Dub)", labels.toArray(new String[0]), subs.toArray(new String[0]), selected, idx -> {
+            exo.setTrackSelectionParameters(
+                    exo.getTrackSelectionParameters().buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                            .addOverride(overrides.get(idx))
+                            .build()
+            );
+            showHud("Audio: " + labels.get(idx), 1200);
+            refreshTrackButtons();
+            scheduleHide();
+        });
+    }
+
+    private void showSubtitleMenu() {
+        if (exo == null) return;
+        List<String> labels = new ArrayList<>();
+        List<String> subs = new ArrayList<>();
+        List<TrackSelectionOverride> overrides = new ArrayList<>();
+        labels.add("Off");
+        subs.add("Hide subtitles");
+        overrides.add(null);
+        boolean subDisabled = exo.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
+        int selected = 0;
+        Tracks tracks = exo.getCurrentTracks();
+        if (tracks != null) {
+            for (Tracks.Group g : tracks.getGroups()) {
+                if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+                for (int i = 0; i < g.length; i++) {
+                    if (!g.isTrackSupported(i)) continue;
+                    Format f = g.getTrackFormat(i);
+                    String base = (f.label != null && !f.label.trim().isEmpty())
+                            ? f.label.trim()
+                            : niceLang(f.language, labels.size() - 1, "Subtitle");
+                    if (!subDisabled && g.isTrackSelected(i)) selected = labels.size();
+                    labels.add(base);
+                    subs.add(f.language != null && !f.language.isEmpty() ? f.language.toUpperCase(java.util.Locale.US) + " • Embedded" : "Embedded track");
+                    overrides.add(new TrackSelectionOverride(g.getMediaTrackGroup(), java.util.Collections.singletonList(i)));
+                }
+            }
+        }
+        if (labels.size() <= 1) {
+            showHud("No embedded subtitles found", 1200);
+            return;
+        }
+        GlassDialog.menu(act, "Subtitles / CC", labels.toArray(new String[0]), subs.toArray(new String[0]), selected, idx -> {
+            if (idx == 0) {
+                exo.setTrackSelectionParameters(
+                        exo.getTrackSelectionParameters().buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                .build()
+                );
+                showHud("Subtitles Off", 1000);
+            } else {
+                exo.setTrackSelectionParameters(
+                        exo.getTrackSelectionParameters().buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                .addOverride(overrides.get(idx))
+                                .build()
+                );
+                showHud("Subtitle: " + labels.get(idx), 1200);
+            }
+            refreshTrackButtons();
+            scheduleHide();
+        });
     }
 
     private void lock() {

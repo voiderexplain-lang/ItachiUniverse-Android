@@ -1202,6 +1202,9 @@ public class PlayerActivity extends BaseActivity {
                 .setLoadControl(buildLowRamLoadControl())
                 .build();
         player.addListener(new Player.Listener() {
+            @Override public void onTracksChanged(androidx.media3.common.Tracks tracks) {
+                if (ytControls != null) ytControls.refreshTrackButtons();
+            }
             @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize vs) {
                 if (vs.width > 0 && vs.height > 0 && (vs.width != videoWidth || vs.height != videoHeight)) {
                     videoWidth = vs.width;
@@ -1318,6 +1321,9 @@ public class PlayerActivity extends BaseActivity {
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
                 .build();
         player.addListener(new Player.Listener() {
+            @Override public void onTracksChanged(androidx.media3.common.Tracks tracks) {
+                if (ytControls != null) ytControls.refreshTrackButtons();
+            }
             @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize vs) {
                 if (vs.width > 0 && vs.height > 0 && (vs.width != videoWidth || vs.height != videoHeight)) {
                     videoWidth = vs.width;
