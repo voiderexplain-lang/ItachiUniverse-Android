@@ -87,7 +87,10 @@ public class YtControls extends FrameLayout {
     private LinearLayout topBar, bottomBar;
     private ImageView playBtn, volBtn, fsBtn, settingsBtn;
     private boolean muted = false;
-    private TextView timeView, speedBtn, qualBtn, audioBtn, subBtn, hdBadge, copyUrlBtn, hud, unlockPill;
+    private TextView timeView, speedBtn, qualBtn, audioBtn, subBtn, zoomBtn, hdBadge, copyUrlBtn, hud, unlockPill;
+    private android.view.ScaleGestureDetector scaleDetector;
+    private float zoomScale = 1.0f;
+    private int resizeModeIdx = 0;
     private Runnable onCopyStreamUrl;
     private TextView leftFlash, rightFlash;
     private SeekBar seek;
@@ -142,6 +145,26 @@ public class YtControls extends FrameLayout {
                 .withEndAction(() -> unlockPill.setVisibility(View.GONE)).start();
 
         buildUi(title == null ? "" : title);
+        scaleDetector = new android.view.ScaleGestureDetector(a, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(android.view.ScaleGestureDetector d) {
+                if (locked || view == null) return false;
+                zoomScale = Math.max(1.0f, Math.min(2.5f, zoomScale * d.getScaleFactor()));
+                if (zoomScale <= 1.03f) {
+                    zoomScale = 1.0f;
+                    view.setScaleX(1f);
+                    view.setScaleY(1f);
+                    if (zoomBtn != null) { zoomBtn.setText("Fit"); stylePill(zoomBtn, false); }
+                    showHud("Zoom: Fit (100%)", 900);
+                } else {
+                    view.setScaleX(zoomScale);
+                    view.setScaleY(zoomScale);
+                    int pct = Math.round(zoomScale * 100f);
+                    if (zoomBtn != null) { zoomBtn.setText(pct + "%"); stylePill(zoomBtn, true); }
+                    showHud("Zoom " + pct + "%", 900);
+                }
+                return true;
+            }
+        });
         gd = new GestureDetector(a, new Gesture());
 
         if (yt != null) {
@@ -575,6 +598,9 @@ public class YtControls extends FrameLayout {
         subBtn = pillLabel("CC", 36);
         subBtn.setVisibility(View.GONE);
         subBtn.setOnClickListener(v -> showSubtitleMenu());
+        zoomBtn = pillLabel("Fit", 38);
+        zoomBtn.setVisibility(exo != null ? View.VISIBLE : View.GONE);
+        zoomBtn.setOnClickListener(v -> cycleZoomMode());
 
         if (simpleP2) {
             volBtn = new ImageView(c);
@@ -611,6 +637,10 @@ public class YtControls extends FrameLayout {
             LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(-2, dp(26));
             ccLp.rightMargin = dp(6);
             infoRow.addView(subBtn, ccLp);
+
+            LinearLayout.LayoutParams zLp = new LinearLayout.LayoutParams(-2, dp(26));
+            zLp.rightMargin = dp(6);
+            infoRow.addView(zoomBtn, zLp);
 
             LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-2, dp(26));
             qLp.rightMargin = dp(6);
@@ -728,6 +758,10 @@ public class YtControls extends FrameLayout {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (scaleDetector != null && e.getPointerCount() >= 2) {
+            scaleDetector.onTouchEvent(e);
+            return true;
+        }
         gd.onTouchEvent(e);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -1251,6 +1285,28 @@ public class YtControls extends FrameLayout {
             refreshTrackButtons();
             scheduleHide();
         });
+    }
+
+    private void cycleZoomMode() {
+        if (view == null) return;
+        zoomScale = 1.0f;
+        view.setScaleX(1f);
+        view.setScaleY(1f);
+        resizeModeIdx = (resizeModeIdx + 1) % 3;
+        if (resizeModeIdx == 0) {
+            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            if (zoomBtn != null) { zoomBtn.setText("Fit"); stylePill(zoomBtn, false); }
+            showHud("Aspect: Fit", 900);
+        } else if (resizeModeIdx == 1) {
+            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+            if (zoomBtn != null) { zoomBtn.setText("Fill"); stylePill(zoomBtn, true); }
+            showHud("Aspect: Fill (Crop)", 900);
+        } else {
+            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL);
+            if (zoomBtn != null) { zoomBtn.setText("Stretch"); stylePill(zoomBtn, true); }
+            showHud("Aspect: Stretch", 900);
+        }
+        scheduleHide();
     }
 
     private void lock() {

@@ -348,9 +348,13 @@ public class PlayerActivity extends BaseActivity {
         content.addView(markScroll, new FrameLayout.LayoutParams(-1, -1));
         drawerBody.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
 
+        resolveCurrentSeriesMeta();
         renderPlaylist();
         renderBookmarks();
         buildTabs();
+        if (ids.length > 0 && ("anime".equalsIgnoreCase(currentCategory) || "movies".equalsIgnoreCase(currentCategory) || "drama".equalsIgnoreCase(currentCategory) || (currentBatchRef != null && currentBatchRef.subjects.size() > 1))) {
+            setDrawer(true);
+        }
 
         setScreen(rootCol);
         watchRotation();
@@ -437,6 +441,12 @@ public class PlayerActivity extends BaseActivity {
     private LinearLayout webQualityRow;
     private android.widget.HorizontalScrollView webQualityBar;
     private TextView encryptedPill;
+    private boolean epDownloadMode = false;
+    private int epRangeStart = 0;
+    private final java.util.Set<Integer> epSelectedIds = new java.util.LinkedHashSet<>();
+    private String epSelectedQuality = "720P";
+    private Models.Batch currentBatchRef = null;
+    private String currentCategory = "courses";
     private boolean isPlayer2Ui = false;
     private LinearLayout drawerHandle, drawerBody;
     private TextView drawerLabel;
@@ -560,20 +570,246 @@ public class PlayerActivity extends BaseActivity {
 
     private boolean lockedAt(int k) { return Access.isDemo() && !frees[k]; }
 
+    private void resolveCurrentSeriesMeta() {
+        currentBatchRef = null;
+        currentCategory = "courses";
+        if (lectureId < 0) return;
+        for (Models.Batch b : Catalog.batches) {
+            for (Models.Lecture l : b.direct.lectures) {
+                if (l.id == lectureId) { currentBatchRef = b; currentCategory = b.category; return; }
+            }
+            for (Models.Subject s : b.subjects) {
+                for (Models.Lecture l : s.direct.lectures) {
+                    if (l.id == lectureId) { currentBatchRef = b; currentCategory = b.category; return; }
+                }
+                for (Models.UnitItem u : s.units) {
+                    for (Models.Lecture l : u.lectures) {
+                        if (l.id == lectureId) { currentBatchRef = b; currentCategory = b.category; return; }
+                    }
+                }
+            }
+        }
+    }
+
+    private void switchSeasonLectures(String seasonTitle, java.util.List<Models.Lecture> list) {
+        java.util.List<Models.Lecture> vids = new java.util.ArrayList<>();
+        for (Models.Lecture x : list) if (x.hasVideo) vids.add(x);
+        if (vids.isEmpty()) { toast("No videos in " + seasonTitle); return; }
+        int n = vids.size();
+        ids = new int[n];
+        titles = new String[n];
+        frees = new boolean[n];
+        pdfs = new boolean[n];
+        for (int k = 0; k < n; k++) {
+            ids[k] = vids.get(k).id;
+            titles[k] = vids.get(k).title;
+            frees[k] = vids.get(k).free;
+            pdfs[k] = vids.get(k).hasPdf;
+        }
+        subtitle = seasonTitle;
+        epRangeStart = 0;
+        epSelectedIds.clear();
+        switchTo(0);
+    }
+
     private void renderPlaylist() {
         listCol.removeAllViews();
-        if (ids.length < 2) return;
+        if (ids.length == 0) return;
+
+        // 1. Season / Folder Switcher Row
+        if (currentBatchRef != null && currentBatchRef.subjects.size() > 1) {
+            android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
+            hsv.setHorizontalScrollBarEnabled(false);
+            LinearLayout sRow = new LinearLayout(this);
+            sRow.setOrientation(LinearLayout.HORIZONTAL);
+            sRow.setPadding(0, UI.dp(this, 2), 0, UI.dp(this, 10));
+            for (Models.Subject s : currentBatchRef.subjects) {
+                java.util.List<Models.Lecture> sList = new java.util.ArrayList<>();
+                sList.addAll(s.direct.lectures);
+                for (Models.UnitItem u : s.units) sList.addAll(u.lectures);
+                boolean activeSeason = false;
+                for (Models.Lecture l : sList) if (l.id == lectureId) { activeSeason = true; break; }
+                TextView chip = UI.tv(this, s.name, 12, true, activeSeason ? Color.WHITE : UI.text(this));
+                chip.setBackground(UI.box(activeSeason ? m3Primary() : m3Card(), UI.dp(this, 50), m3Border(), Math.max(1, UI.dp(this, 1))));
+                chip.setPadding(UI.dp(this, 14), UI.dp(this, 7), UI.dp(this, 14), UI.dp(this, 7));
+                chip.setOnClickListener(v -> switchSeasonLectures(s.name, sList));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = UI.dp(this, 8);
+                sRow.addView(chip, lp);
+            }
+            hsv.addView(sRow);
+            listCol.addView(hsv, UI.matchWrap());
+        }
+
+        // 2. Top Header: "All episodes" + Multi-Select Download Button
+        LinearLayout topHdr = new LinearLayout(this);
+        topHdr.setOrientation(LinearLayout.HORIZONTAL);
+        topHdr.setGravity(Gravity.CENTER_VERTICAL);
+        topHdr.setPadding(0, UI.dp(this, 2), 0, UI.dp(this, 10));
+        TextView hdrTitle = UI.tv(this, epDownloadMode ? "Download Episodes" : ("All episodes (" + ids.length + ")"), 16, true, UI.text(this));
+        hdrTitle.setTypeface(displayFont());
+        topHdr.addView(hdrTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView dlToggle = UI.tv(this, epDownloadMode ? "✕ Close" : "⬇ Download", 12, true, epDownloadMode ? UI.text(this) : Color.WHITE);
+        dlToggle.setBackground(UI.box(epDownloadMode ? m3Card() : m3Primary(), UI.dp(this, 50), m3Border(), Math.max(1, UI.dp(this, 1))));
+        dlToggle.setPadding(UI.dp(this, 12), UI.dp(this, 6), UI.dp(this, 12), UI.dp(this, 6));
+        dlToggle.setOnClickListener(v -> {
+            epDownloadMode = !epDownloadMode;
+            epSelectedIds.clear();
+            renderPlaylist();
+        });
+        topHdr.addView(dlToggle, new LinearLayout.LayoutParams(-2, -2));
+        listCol.addView(topHdr, UI.matchWrap());
+
+        // 3. Episode Range Tabs (1-50, 51-100, ...) when > 50 episodes
+        int pageSize = 50;
+        if (ids.length > pageSize) {
+            android.widget.HorizontalScrollView rhsv = new android.widget.HorizontalScrollView(this);
+            rhsv.setHorizontalScrollBarEnabled(false);
+            LinearLayout rRow = new LinearLayout(this);
+            rRow.setOrientation(LinearLayout.HORIZONTAL);
+            rRow.setPadding(0, 0, 0, UI.dp(this, 10));
+            for (int start = 0; start < ids.length; start += pageSize) {
+                final int stIdx = start;
+                int end = Math.min(ids.length, start + pageSize);
+                boolean sel = epRangeStart == start;
+                TextView rTab = UI.tv(this, (start + 1) + "-" + end, 12, true, sel ? 0xFF18B89A : UI.dim(this));
+                rTab.setBackground(UI.box(sel ? 0x2218B89A : m3Card(), UI.dp(this, 14), sel ? 0x5518B89A : m3Border(), Math.max(1, UI.dp(this, 1))));
+                rTab.setPadding(UI.dp(this, 12), UI.dp(this, 6), UI.dp(this, 12), UI.dp(this, 6));
+                rTab.setOnClickListener(v -> { epRangeStart = stIdx; renderPlaylist(); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = UI.dp(this, 8);
+                rRow.addView(rTab, lp);
+            }
+            rhsv.addView(rRow);
+            listCol.addView(rhsv, UI.matchWrap());
+        } else {
+            epRangeStart = 0;
+        }
+        int rangeEnd = Math.min(ids.length, epRangeStart + pageSize);
+
+        // 4A. MULTI-SELECT DOWNLOAD MODE
+        if (epDownloadMode) {
+            LinearLayout qRow = new LinearLayout(this);
+            qRow.setOrientation(LinearLayout.HORIZONTAL);
+            qRow.setPadding(0, 0, 0, UI.dp(this, 10));
+            String[] qs = {"360P", "480P", "720P", "1080P", "2K"};
+            for (String q : qs) {
+                boolean sel = q.equals(epSelectedQuality);
+                TextView qb = UI.tv(this, q, 11, true, sel ? Color.WHITE : UI.text(this));
+                qb.setGravity(Gravity.CENTER);
+                qb.setBackground(UI.box(sel ? m3Primary() : m3Card(), UI.dp(this, 12), m3Border(), Math.max(1, UI.dp(this, 1))));
+                qb.setPadding(UI.dp(this, 10), UI.dp(this, 7), UI.dp(this, 10), UI.dp(this, 7));
+                qb.setOnClickListener(v -> { epSelectedQuality = q; renderPlaylist(); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+                lp.rightMargin = UI.dp(this, 6);
+                qRow.addView(qb, lp);
+            }
+            listCol.addView(qRow, UI.matchWrap());
+
+            LinearLayout bar = new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setPadding(0, 0, 0, UI.dp(this, 10));
+            boolean allSel = true;
+            for (int k = epRangeStart; k < rangeEnd; k++) if (!epSelectedIds.contains(ids[k])) { allSel = false; break; }
+            final boolean nextAll = !allSel;
+            TextView selAllBtn = UI.tv(this, allSel ? "☑ Deselect All" : "☐ Select All", 13, true, UI.text(this));
+            selAllBtn.setPadding(UI.dp(this, 10), UI.dp(this, 8), UI.dp(this, 10), UI.dp(this, 8));
+            selAllBtn.setOnClickListener(v -> {
+                for (int k = epRangeStart; k < rangeEnd; k++) {
+                    if (nextAll) epSelectedIds.add(ids[k]); else epSelectedIds.remove(ids[k]);
+                }
+                renderPlaylist();
+            });
+            bar.addView(selAllBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            TextView goDl = UI.tv(this, "Download (" + epSelectedIds.size() + ")", 13, true, Color.WHITE);
+            goDl.setGravity(Gravity.CENTER);
+            goDl.setBackground(UI.box(epSelectedIds.isEmpty() ? 0x66888888 : 0xFF18B89A, UI.dp(this, 18), 0, 0));
+            goDl.setPadding(UI.dp(this, 18), UI.dp(this, 10), UI.dp(this, 18), UI.dp(this, 10));
+            goDl.setOnClickListener(v -> triggerMultiEpisodeDownload());
+            bar.addView(goDl, new LinearLayout.LayoutParams(-2, -2));
+            listCol.addView(bar, UI.matchWrap());
+
+            for (int k = epRangeStart; k < rangeEnd; k++) {
+                final int eid = ids[k];
+                final String etitle = titles[k];
+                final boolean sel = epSelectedIds.contains(eid);
+                boolean saved = Downloads.has(this, eid);
+                int prog = Downloads.progress(eid);
+                LinearLayout row = m3CardBox(16, 10, sel, v -> {
+                    if (sel) epSelectedIds.remove(eid); else epSelectedIds.add(eid);
+                    renderPlaylist();
+                });
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView chk = UI.tv(this, sel ? "✓" : "", 13, true, Color.WHITE);
+                chk.setGravity(Gravity.CENTER);
+                chk.setBackground(UI.box(sel ? 0xFF18B89A : Color.TRANSPARENT, UI.dp(this, 50), sel ? 0xFF18B89A : UI.dim(this), UI.dp(this, 2)));
+                row.addView(chk, UI.lp(UI.dp(this, 24), UI.dp(this, 24)));
+                LinearLayout infoCol = new LinearLayout(this);
+                infoCol.setOrientation(LinearLayout.VERTICAL);
+                infoCol.setPadding(UI.dp(this, 12), 0, 0, 0);
+                infoCol.addView(UI.tv(this, String.format(java.util.Locale.US, "E%02d • %s", k + 1, etitle), 14, true, UI.text(this)));
+                String stTxt = saved ? "Downloaded ✓" : (prog >= 0 ? ("Downloading " + prog + "%") : epSelectedQuality);
+                infoCol.addView(UI.tv(this, stTxt, 11, false, saved || prog >= 0 ? 0xFF18B89A : UI.dim(this)));
+                row.addView(infoCol, new LinearLayout.LayoutParams(0, -2, 1f));
+                LinearLayout.LayoutParams rlp = UI.matchWrap();
+                rlp.bottomMargin = UI.dp(this, 8);
+                listCol.addView(row, rlp);
+            }
+            return;
+        }
+
+        // 4B. ALL EPISODES 6-COLUMN NUMBER GRID
+        boolean useGrid = "anime".equalsIgnoreCase(currentCategory)
+                || "movies".equalsIgnoreCase(currentCategory)
+                || "drama".equalsIgnoreCase(currentCategory)
+                || ids.length > 8;
+        if (useGrid) {
+            int cols = 6;
+            LinearLayout row = null;
+            for (int k = epRangeStart; k < rangeEnd; k++) {
+                if ((k - epRangeStart) % cols == 0) {
+                    row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = UI.matchWrap();
+                    rlp.bottomMargin = UI.dp(this, 8);
+                    listCol.addView(row, rlp);
+                }
+                final int at = k;
+                boolean now = k == index;
+                TextView tile = UI.tv(this, String.format(java.util.Locale.US, "%02d", k + 1), 14, true, now ? Color.WHITE : UI.text(this));
+                tile.setGravity(Gravity.CENTER);
+                tile.setBackground(UI.box(now ? m3Primary() : m3Card(), UI.dp(this, 12), now ? m3Primary() : m3Border(), Math.max(1, UI.dp(this, 1))));
+                tile.setOnClickListener(v -> { if (at != index) switchTo(at); });
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, UI.dp(this, 46), 1f);
+                tlp.rightMargin = ((k - epRangeStart) % cols == cols - 1) ? 0 : UI.dp(this, 8);
+                row.addView(tile, tlp);
+            }
+            int rem = (rangeEnd - epRangeStart) % cols;
+            if (rem != 0 && row != null) {
+                for (int p = rem; p < cols; p++) {
+                    View sp = new View(this);
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, UI.dp(this, 46), 1f);
+                    slp.rightMargin = (p == cols - 1) ? 0 : UI.dp(this, 8);
+                    row.addView(sp, slp);
+                }
+            }
+            return;
+        }
+
         TextView auto = UI.tv(this, "", 13, true, UI.TEAL);
         auto.setPadding(UI.dp(this, 4), UI.dp(this, 4), UI.dp(this, 4), UI.dp(this, 10));
-        Runnable paint = () -> auto.setText(autoNext() ? "Auto-play next lecture: ON  (tap to turn off)" : "Auto-play next lecture: OFF  (tap to turn on)");
+        Runnable paint = () -> auto.setText(autoNext() ? "Auto-play next: ON  (tap to turn off)" : "Auto-play next: OFF  (tap to turn on)");
         paint.run();
         auto.setOnClickListener(v -> {
             getSharedPreferences("player", MODE_PRIVATE).edit().putBoolean("autonext", !autoNext()).apply();
             paint.run();
         });
         listCol.addView(auto);
-        View current = null;
-        for (int k = 0; k < ids.length; k++) {
+        for (int k = epRangeStart; k < rangeEnd; k++) {
             final int at = k;
             boolean now = k == index;
             LinearLayout row = m3CardBox(20, 12, now, v -> { if (at != index) switchTo(at); });
@@ -587,21 +823,73 @@ public class PlayerActivity extends BaseActivity {
             }
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(UI.tv(this, titles[k], 15, true, UI.text(this)));
-            String rowSub = (savedSubtitles != null && k < savedSubtitles.length && savedSubtitles[k] != null) ? savedSubtitles[k] : subtitle;
-            if (!rowSub.isEmpty()) col.addView(UI.tv(this, rowSub, 11, false, UI.dim(this)));
-            if (now) col.addView(UI.tv(this, "Now playing", 11, true, UI.TEAL));
+            col.setPadding(UI.dp(this, 10), 0, 0, 0);
+            col.addView(UI.tv(this, titles[k], 14, now, now ? UI.TEAL : UI.text(this)));
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-            if (lockedAt(k)) row.addView(UI.iconView(this, R.drawable.ic_lock, 16, UI.dim(this)));
-            else if (Progress.watched(this, ids[k])) row.addView(UI.withIcon(UI.tv(this, "Watched", 11, true, UI.TEAL), R.drawable.ic_check, 13));
-            else if (Progress.percent(this, ids[k]) > 0) row.addView(UI.tv(this, Progress.percent(this, ids[k]) + "%", 11, true, UI.dim(this)));
-            LinearLayout.LayoutParams lp = UI.matchWrap();
-            lp.bottomMargin = UI.dp(this, 8);
-            listCol.addView(row, lp);
-            if (now) current = row;
+            LinearLayout.LayoutParams rlp = UI.matchWrap();
+            rlp.bottomMargin = UI.dp(this, 8);
+            listCol.addView(row, rlp);
         }
-        final View cur = current;
-        if (cur != null) listScroll.post(() -> listScroll.scrollTo(0, Math.max(0, cur.getTop() - UI.dp(this, 70))));
+    }
+
+    private void triggerMultiEpisodeDownload() {
+        if (epSelectedIds.isEmpty()) { toast("Select at least 1 episode."); return; }
+        boolean allowApp = RemoteConfig.categoryDownloadInApp(currentCategory);
+        boolean allowTg = RemoteConfig.categoryDownloadByTelegram(currentCategory);
+        java.util.List<Integer> chosen = new java.util.ArrayList<>(epSelectedIds);
+        if (allowTg && !allowApp) {
+            openTgMultiDl(chosen);
+            return;
+        }
+        if (allowTg && allowApp) {
+            new GlassDialog.Builder(this)
+                .setTitle("Download " + chosen.size() + " Episode(s)")
+                .setMessage("Choose how you want to download:")
+                .setPositiveButton("In App", (d, w) -> startInAppMultiDl(chosen))
+                .setNegativeButton("Via Telegram", (d, w) -> openTgMultiDl(chosen))
+                .setNeutralButton("Cancel", null)
+                .show();
+            return;
+        }
+        if (!allowApp) { toast("Downloads are disabled for this category."); return; }
+        startInAppMultiDl(chosen);
+    }
+
+    private void openTgMultiDl(java.util.List<Integer> chosen) {
+        String bot = RemoteConfig.otpBotUsername();
+        if (bot.isEmpty()) { toast("Telegram download bot not configured."); return; }
+        StringBuilder sb = new StringBuilder();
+        int lim = Math.min(10, chosen.size());
+        for (int i = 0; i < lim; i++) {
+            if (i > 0) sb.append("_");
+            sb.append(chosen.get(i));
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/" + bot + "?start=dl_" + sb)));
+            epDownloadMode = false;
+            epSelectedIds.clear();
+            renderPlaylist();
+        } catch (Exception e) {
+            toast("Could not open Telegram.");
+        }
+    }
+
+    private void startInAppMultiDl(java.util.List<Integer> chosen) {
+        if (Access.isDemo()) { toast("Premium required for downloads."); return; }
+        int started = 0;
+        for (int eid : chosen) {
+            String t = "Episode";
+            boolean hp = false;
+            for (int k = 0; k < ids.length; k++) if (ids[k] == eid) { t = titles[k]; hp = pdfs[k]; break; }
+            if (!Downloads.has(this, eid)) {
+                Downloads.start(this, eid, t, subtitle, hp, msg -> { if (alive()) toast(msg); });
+                started++;
+            }
+        }
+        toast(started > 0 ? ("Downloading " + started + " episode(s)... Check Downloads for live status.") : "Already downloaded.");
+        epDownloadMode = false;
+        epSelectedIds.clear();
+        renderPlaylist();
     }
 
     private void renderBookmarks() {

@@ -44,12 +44,20 @@ public final class Downloads {
         public long size;
     }
 
+    public static final class ActiveItem {
+        public int id;
+        public String title = "", subtitle = "";
+        public int progress;
+        public long doneBytes, totalBytes, bytesPerSec;
+    }
+
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final OkHttpClient http = new OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).followRedirects(true).build();
     private static final Map<Integer, Integer> progress = new ConcurrentHashMap<>();   // id -> 0..100
     private static final Map<Integer, long[]> stats = new ConcurrentHashMap<>();   // id -> {done, total, bytes/sec}
     private static final Map<Integer, AtomicBoolean> cancels = new ConcurrentHashMap<>();
+    private static final Map<Integer, String[]> activeMeta = new ConcurrentHashMap<>();
     private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     public static void addListener(Runnable r) { listeners.add(r); }
@@ -71,6 +79,22 @@ public final class Downloads {
 
     public static int progress(int id) { Integer p = progress.get(id); return p == null ? -1 : p; }
     public static int activeCount() { return progress.size(); }
+
+    public static List<ActiveItem> activeItems() {
+        List<ActiveItem> out = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> e : progress.entrySet()) {
+            ActiveItem a = new ActiveItem();
+            a.id = e.getKey();
+            a.progress = e.getValue() != null ? e.getValue() : 0;
+            String[] m = activeMeta.get(a.id);
+            if (m != null && m.length >= 2) { a.title = m[0]; a.subtitle = m[1]; }
+            else { a.title = "Video #" + a.id; }
+            long[] st = stats.get(a.id);
+            if (st != null && st.length >= 3) { a.doneBytes = st[0]; a.totalBytes = st[1]; a.bytesPerSec = st[2]; }
+            out.add(a);
+        }
+        return out;
+    }
     public static int averageProgress() {
         if (progress.isEmpty()) return 0;
         int t = 0;
@@ -253,6 +277,7 @@ public final class Downloads {
         if (progress.containsKey(id) || has(c, id)) return;
         final AtomicBoolean cancel = new AtomicBoolean(false);
         cancels.put(id, cancel);
+        activeMeta.put(id, new String[]{title == null ? "" : title, subtitle == null ? "" : subtitle});
         progress.put(id, 0);
         ping();
         ContextCompat.startForegroundService(c, new Intent(c, DownloadService.class));
@@ -301,6 +326,7 @@ public final class Downloads {
                 }
             } finally {
                 progress.remove(id);
+                activeMeta.remove(id);
                 stats.remove(id);
                 cancels.remove(id);
                 ping();

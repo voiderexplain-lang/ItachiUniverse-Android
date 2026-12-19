@@ -73,9 +73,10 @@ class DownloadsActivity : BaseActivity() {
         val tick = dl.value + resumed
         var confirmRemove by remember { mutableStateOf<Pair<Downloads.Item, Boolean>?>(null) }
 
+        val activeList = remember(tick) { Downloads.activeItems() }
         val items = remember(tick) { Downloads.list(this) }
         val pdfs = remember(tick) { Downloads.listPdfs(this) }
-        val total = items.size + pdfs.size
+        val total = items.size + pdfs.size + activeList.size
         val pdfBytes = remember(pdfs) { pdfs.sumOf { it.size } }
         val totalBytes = remember(tick, pdfBytes) { Downloads.totalBytes(this) + pdfBytes }
 
@@ -138,6 +139,33 @@ class DownloadsActivity : BaseActivity() {
                 contentPadding = pad,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (activeList.isNotEmpty()) {
+                    item(key = "active_hdr") { SectionTitle("Downloading (${activeList.size})") }
+                    items(activeList, key = { "act_${it.id}" }) { act ->
+                        val shape = RoundedCornerShape(20.dp)
+                        val spd = if (act.bytesPerSec > 0) String.format(Locale.US, "%.1f MB/s", act.bytesPerSec / 1048576.0) else "Connecting..."
+                        val sizeInfo = if (act.totalBytes > 0) "${mb(act.doneBytes)} / ${mb(act.totalBytes)}" else "${act.progress}%"
+                        Column(
+                            Modifier.fillMaxWidth().cardSurface(shape).padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(act.title, color = cs.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("$sizeInfo  •  $spd  •  ${act.progress}%", color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                TextButton(onClick = { Downloads.cancel(act.id) }) {
+                                    Text("Cancel", color = cs.error, fontSize = 12.sp)
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { (act.progress.coerceIn(0, 100)) / 100f },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
+                                color = cs.primary,
+                            )
+                        }
+                    }
+                }
                 item(key = "summary") {
                     val vWord = if (items.size == 1) "video" else "videos"
                     val pWord = if (pdfs.size == 1) "PDF" else "PDFs"
