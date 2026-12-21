@@ -147,17 +147,17 @@ public class YtControls extends FrameLayout {
         buildUi(title == null ? "" : title);
         scaleDetector = new android.view.ScaleGestureDetector(a, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(android.view.ScaleGestureDetector d) {
-                if (locked || view == null) return false;
+                if (locked || exoView == null) return false;
                 zoomScale = Math.max(1.0f, Math.min(2.5f, zoomScale * d.getScaleFactor()));
                 if (zoomScale <= 1.03f) {
                     zoomScale = 1.0f;
-                    view.setScaleX(1f);
-                    view.setScaleY(1f);
+                    exoView.setScaleX(1f);
+                    exoView.setScaleY(1f);
                     if (zoomBtn != null) { zoomBtn.setText("Fit"); stylePill(zoomBtn, false); }
                     showHud("Zoom: Fit (100%)", 900);
                 } else {
-                    view.setScaleX(zoomScale);
-                    view.setScaleY(zoomScale);
+                    exoView.setScaleX(zoomScale);
+                    exoView.setScaleY(zoomScale);
                     int pct = Math.round(zoomScale * 100f);
                     if (zoomBtn != null) { zoomBtn.setText(pct + "%"); stylePill(zoomBtn, true); }
                     showHud("Zoom " + pct + "%", 900);
@@ -1288,21 +1288,21 @@ public class YtControls extends FrameLayout {
     }
 
     private void cycleZoomMode() {
-        if (view == null) return;
+        if (exoView == null) return;
         zoomScale = 1.0f;
-        view.setScaleX(1f);
-        view.setScaleY(1f);
+        exoView.setScaleX(1f);
+        exoView.setScaleY(1f);
         resizeModeIdx = (resizeModeIdx + 1) % 3;
         if (resizeModeIdx == 0) {
-            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            exoView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
             if (zoomBtn != null) { zoomBtn.setText("Fit"); stylePill(zoomBtn, false); }
             showHud("Aspect: Fit", 900);
         } else if (resizeModeIdx == 1) {
-            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+            exoView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
             if (zoomBtn != null) { zoomBtn.setText("Fill"); stylePill(zoomBtn, true); }
             showHud("Aspect: Fill (Crop)", 900);
         } else {
-            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL);
+            exoView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL);
             if (zoomBtn != null) { zoomBtn.setText("Stretch"); stylePill(zoomBtn, true); }
             showHud("Aspect: Stretch", 900);
         }

@@ -599,12 +599,12 @@ public class PlayerActivity extends BaseActivity {
         ids = new int[n];
         titles = new String[n];
         frees = new boolean[n];
-        pdfs = new boolean[n];
+        pdfFlags = new boolean[n];
         for (int k = 0; k < n; k++) {
             ids[k] = vids.get(k).id;
             titles[k] = vids.get(k).title;
             frees[k] = vids.get(k).free;
-            pdfs[k] = vids.get(k).hasPdf;
+            pdfFlags[k] = vids.get(k).hasPdf;
         }
         subtitle = seasonTitle;
         epRangeStart = 0;
@@ -865,7 +865,7 @@ public class PlayerActivity extends BaseActivity {
             sb.append(chosen.get(i));
         }
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/" + bot + "?start=dl_" + sb)));
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/" + bot + "?start=dl_" + sb)));
             epDownloadMode = false;
             epSelectedIds.clear();
             renderPlaylist();
@@ -880,7 +880,7 @@ public class PlayerActivity extends BaseActivity {
         for (int eid : chosen) {
             String t = "Episode";
             boolean hp = false;
-            for (int k = 0; k < ids.length; k++) if (ids[k] == eid) { t = titles[k]; hp = pdfs[k]; break; }
+            for (int k = 0; k < ids.length; k++) if (ids[k] == eid) { t = titles[k]; hp = pdfFlags[k]; break; }
             if (!Downloads.has(this, eid)) {
                 Downloads.start(this, eid, t, subtitle, hp, msg -> { if (alive()) toast(msg); });
                 started++;
