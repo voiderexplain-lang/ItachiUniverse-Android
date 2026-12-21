@@ -104,7 +104,7 @@ class HomeActivity : BaseActivity() {
         }
         glassOn = LiquidFx.enabled(this)
         val admin = Api.hasAdminSession()
-        RemoteConfig.refreshAsync(this, true) { applyScreenshotPolicy() }
+        RemoteConfig.refreshAsync(this, false) { applyScreenshotPolicy() }
         Catalog.load { refresh() }
         loadAnnouncement()
         loadAbout()
@@ -217,7 +217,7 @@ class HomeActivity : BaseActivity() {
             return
         }
 
-        val showDownloader = RemoteConfig.enableDownloader()
+        val showDownloader = admin && RemoteConfig.enableDownloader()
         val tabIds = remember(admin, showDownloader, rcRev) {
             buildList {
                 add("home")
@@ -328,7 +328,14 @@ class HomeActivity : BaseActivity() {
                         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 val _rcH = RemoteConfig.revision
-                                Text(RemoteConfig.text("home_greeting", "Welcome back"), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                                val uName = remember {
+                                    val p = getSharedPreferences("itachi", MODE_PRIVATE)
+                                    val n = p.getString("user_name", null)?.trim()
+                                        ?: p.getString("name", null)?.trim()
+                                        ?: ""
+                                    if (n.isNotEmpty()) n else if (Api.hasAdminSession()) "Admin" else "Student"
+                                }
+                                Text("Hello, $uName", color = cs.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 Text(RemoteConfig.text("app_name", "Itachi Universe"), color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp)
                             }
                             Text(
@@ -409,12 +416,12 @@ class HomeActivity : BaseActivity() {
                         }
                         item(key = "hub_grid") {
                             val hubItems = listOf(
-                                Triple("courses", "Courses", "Study"),
-                                Triple("anime", "Anime", "Series"),
-                                Triple("movies", "Movies", "Cinema"),
-                                Triple("drama", "Drama", "Shows"),
-                                Triple("ebooks", "eBooks", "Read"),
-                                Triple("more", "More", "Coming Soon"),
+                                Triple("courses", "Courses", "Batches"),
+                                Triple("tests", "Tests", "MCQ & Quiz"),
+                                Triple("syllabus", "Syllabus", "Branch & Sem"),
+                                Triple("notice", "Notice", "Updates"),
+                                Triple("study_material", "Study Material", "Notes & PDFs"),
+                                Triple("pyq", "PYQ Bank", "Past Papers"),
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 hubItems.chunked(2).forEach { rowItems ->
@@ -555,14 +562,14 @@ class HomeActivity : BaseActivity() {
     ) {
         val cs = MaterialTheme.colorScheme
         val isDark = UI.dark(this@HomeActivity)
-        val isMore = key == "more"
+        val isMore = false
         val accentGrad = when (key) {
             "courses" -> listOf(Color(0xFFE53955), Color(0xFFA81D3A))
-            "anime" -> listOf(Color(0xFFD946EF), Color(0xFF7C3AED))
-            "movies" -> listOf(Color(0xFFEA580C), Color(0xFF9F1239))
-            "drama" -> listOf(Color(0xFFDB2777), Color(0xFF6B21A8))
-            "ebooks" -> listOf(Color(0xFFF43F5E), Color(0xFFBE123C))
-            else -> listOf(Color(0xFF94A3B8), Color(0xFF64748B))
+            "tests" -> listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))
+            "syllabus" -> listOf(Color(0xFF10B981), Color(0xFF047857))
+            "notice" -> listOf(Color(0xFFF59E0B), Color(0xFFD97706))
+            "study_material" -> listOf(Color(0xFF8B5CF6), Color(0xFF6D28D9))
+            else -> listOf(Color(0xFFEC4899), Color(0xFFBE185D))
         }
         val glowColor = accentGrad.first().copy(alpha = if (isDark) 0.16f else 0.10f)
         val glassBg = if (isDark) {
@@ -575,12 +582,12 @@ class HomeActivity : BaseActivity() {
             else listOf(Color.White.copy(alpha = 0.96f), accentGrad.first().copy(alpha = 0.16f))
         )
         val iconRes = when (key) {
-            "courses" -> R.drawable.m_book_open_variant_outline
-            "anime" -> R.drawable.m_play
-            "movies" -> R.drawable.m_play
-            "drama" -> R.drawable.m_folder_outline
-            "ebooks" -> R.drawable.m_book_open_variant
-            else -> R.drawable.m_folder_outline
+            "courses" -> R.drawable.m_play
+            "tests" -> R.drawable.m_shield_account_outline
+            "syllabus" -> R.drawable.m_book_open_variant_outline
+            "notice" -> R.drawable.m_information_outline
+            "study_material" -> R.drawable.m_folder_outline
+            else -> R.drawable.m_book_open_variant
         }
         val shape = RoundedCornerShape(26.dp)
         Box(

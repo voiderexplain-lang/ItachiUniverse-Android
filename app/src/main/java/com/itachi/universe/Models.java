@@ -49,6 +49,7 @@ public final class Models {
         public String name;
         public int id;
         public String category = "courses";
+        public boolean hidden = false;
         public String thumbV = "";
         public int tint;
         public List<Subject> subjects = new ArrayList<>();
@@ -232,6 +233,7 @@ public final class Models {
             batch.id = num(b, "id");
             String cat = str(b, "category");
             batch.category = (cat == null || cat.isEmpty()) ? "courses" : cat.toLowerCase();
+            batch.hidden = bool(b, "hidden");
             batch.thumbV = str(b, "thumb_v");
             batch.tint = TINTS[bi % 4];
             batch.direct.name = "Videos";

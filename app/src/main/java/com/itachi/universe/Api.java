@@ -562,11 +562,16 @@ public final class Api {
     }
 
     public static void addItem(String kind, String name, Integer parentId, String thumb, String category) throws ApiException {
+        addItem(kind, name, parentId, thumb, category, null);
+    }
+
+    public static void addItem(String kind, String name, Integer parentId, String thumb, String category, Boolean hidden) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
         body.addProperty("parent_id", parentId);
         if (category != null && !category.isEmpty()) body.addProperty("category", category);
+        if (hidden != null) body.addProperty("hidden", hidden);
         call("POST", "/admin/" + kind, body);
     }
 
@@ -575,10 +580,15 @@ public final class Api {
     }
 
     public static void renameItem(String kind, int id, String name, String thumb, String category) throws ApiException {
+        renameItem(kind, id, name, thumb, category, null);
+    }
+
+    public static void renameItem(String kind, int id, String name, String thumb, String category, Boolean hidden) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
         if (category != null && !category.isEmpty()) body.addProperty("category", category);
+        if (hidden != null) body.addProperty("hidden", hidden);
         call("PATCH", "/admin/" + kind + "/" + id, body);
     }
 

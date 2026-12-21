@@ -52,6 +52,7 @@ public final class Downloads {
     }
 
     private static final Handler main = new Handler(Looper.getMainLooper());
+    private static final java.util.concurrent.ExecutorService dlQueue = java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final OkHttpClient http = new OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).followRedirects(true).build();
     private static final Map<Integer, Integer> progress = new ConcurrentHashMap<>();   // id -> 0..100
@@ -282,7 +283,7 @@ public final class Downloads {
         ping();
         ContextCompat.startForegroundService(c, new Intent(c, DownloadService.class));
 
-        new Thread(() -> {
+        dlQueue.execute(() -> {
             String error = null;
             try {
                 Models.PlaySource src = Api.playSource(id, "video");
@@ -332,6 +333,6 @@ public final class Downloads {
                 ping();
             }
             if (error != null && onFail != null) { final String m = error; main.post(() -> onFail.accept(m)); }
-        }).start();
+        });
     }
 }

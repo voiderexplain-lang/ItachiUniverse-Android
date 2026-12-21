@@ -2,6 +2,7 @@ package com.itachi.universe;
 
 import android.app.Application;
 import android.content.SharedPreferences;
+
 import androidx.appcompat.app.AppCompatDelegate;
 
 public class App extends Application {

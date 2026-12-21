@@ -18,7 +18,26 @@ import java.util.Set;
 public final class Thumbs {
     private Thumbs() {}
 
-    private static final LruCache<String, Bitmap> mem = new LruCache<>(60);
+    private static final LruCache<String, Bitmap> mem = new LruCache<String, Bitmap>(8 * 1024) {
+        @Override protected int sizeOf(String key, Bitmap value) {
+            return Math.max(1, value.getByteCount() / 1024);
+        }
+    };
+
+    private static Bitmap decodeSampled(byte[] data, File file, int maxDim) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        if (data != null) BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+        else BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        int w = bounds.outWidth, h = bounds.outHeight;
+        int sample = 1;
+        while (w / sample > maxDim || h / sample > maxDim) sample *= 2;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        opts.inPreferredConfig = Bitmap.Config.RGB_565;
+        return data != null ? BitmapFactory.decodeByteArray(data, 0, data.length, opts)
+                : BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+    }
     private static final Set<String> missing = Collections.synchronizedSet(new HashSet<>());
 
     private static File file(Context c, String key) {
@@ -93,8 +112,7 @@ public final class Thumbs {
                 }
                 try (FileOutputStream o = new FileOutputStream(f)) { o.write(data); } catch (Exception ignored) {}
             }
-            Bitmap b = data != null ? BitmapFactory.decodeByteArray(data, 0, data.length)
-                    : BitmapFactory.decodeFile(f.getAbsolutePath());
+            Bitmap b = decodeSampled(data, f, 480);
             if (b == null) { //noinspection ResultOfMethodCallIgnored
                 f.delete(); missing.add(key); return null; }
             if (crop43 && b.getWidth() * 3 == b.getHeight() * 4) {   // 4:3 image with black bars above and below: keep the 16:9 middle

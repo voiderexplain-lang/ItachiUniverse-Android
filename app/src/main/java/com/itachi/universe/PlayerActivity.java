@@ -1105,46 +1105,52 @@ public class PlayerActivity extends BaseActivity {
         loadDefaultPlayer();
     }
 
+    private boolean currentLectureHasMultiQuality() {
+        if (lectureId < 0) return false;
+        for (Models.Batch b : Catalog.batches) {
+            for (Models.Lecture l : b.direct.lectures) if (l.id == lectureId) return l.qualities != null && l.qualities.size() > 1;
+            for (Models.Subject s : b.subjects) {
+                for (Models.Lecture l : s.direct.lectures) if (l.id == lectureId) return l.qualities != null && l.qualities.size() > 1;
+                for (Models.UnitItem u : s.units) {
+                    for (Models.Lecture l : u.lectures) if (l.id == lectureId) return l.qualities != null && l.qualities.size() > 1;
+                }
+            }
+        }
+        return false;
+    }
+
     private void loadDefaultPlayer() {
-        run(() -> {
-            try {
-                Models.StreamBundle b = Api.playStreams(lectureId, false);
-                if (b != null && "multi_quality".equals(b.kind) && b.streams != null && !b.streams.isEmpty()) {
-                    return b;
-                }
-            } catch (Exception ignored) {}
-            return null;
-        }, new Api.Callback<Models.StreamBundle>() {
-            @Override public void onSuccess(Models.StreamBundle mq) {
-                if (mq != null && mq.streams != null && !mq.streams.isEmpty()) {
-                    videoHolder.removeAllViews();
-                    startStreamExo(mq);
-                    return;
-                }
-                run(() -> Api.playSource(lectureId, "video"), new Api.Callback<Models.PlaySource>() {
-                    @Override public void onSuccess(Models.PlaySource src) {
+        // Only call /play/{id}/streams when this lecture actually has 2+ qualities;
+        // otherwise send a single cached Api.playSource() call (zero double requests!).
+        if (currentLectureHasMultiQuality()) {
+            run(() -> Api.playStreams(lectureId, false), new Api.Callback<Models.StreamBundle>() {
+                @Override public void onSuccess(Models.StreamBundle mq) {
+                    if (mq != null && mq.streams != null && !mq.streams.isEmpty()) {
                         videoHolder.removeAllViews();
-                        String ytId = MediaLinks.youtubeId(src.url);
-                        if (ytId != null) startYoutube(ytId);
-                        else startExo(src);
+                        startStreamExo(mq);
+                    } else {
+                        loadSingleCachedSource();
                     }
-                    @Override public void onError(Api.ApiException e) {
-                        showPlayerError(e.getMessage(), false);
-                    }
-                });
+                }
+                @Override public void onError(Api.ApiException e) {
+                    loadSingleCachedSource();
+                }
+            });
+            return;
+        }
+        loadSingleCachedSource();
+    }
+
+    private void loadSingleCachedSource() {
+        run(() -> Api.playSource(lectureId, "video"), new Api.Callback<Models.PlaySource>() {
+            @Override public void onSuccess(Models.PlaySource src) {
+                videoHolder.removeAllViews();
+                String ytId = MediaLinks.youtubeId(src.url);
+                if (ytId != null) startYoutube(ytId);
+                else startExo(src);
             }
             @Override public void onError(Api.ApiException e) {
-                run(() -> Api.playSource(lectureId, "video"), new Api.Callback<Models.PlaySource>() {
-                    @Override public void onSuccess(Models.PlaySource src) {
-                        videoHolder.removeAllViews();
-                        String ytId = MediaLinks.youtubeId(src.url);
-                        if (ytId != null) startYoutube(ytId);
-                        else startExo(src);
-                    }
-                    @Override public void onError(Api.ApiException e2) {
-                        showPlayerError(e2.getMessage(), false);
-                    }
-                });
+                showPlayerError(e.getMessage(), false);
             }
         });
     }

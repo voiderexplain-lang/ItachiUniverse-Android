@@ -117,7 +117,7 @@ class AdminContentActivity : BaseActivity() {
             return parts.joinToString("  \u00B7  ")
         }
         return when (lvl) {
-            0 -> "${m.getAsJsonArray("subjects").size()} subjects, ${lecturesIn(m)} lectures"
+            0 -> (if (Models.bool(m, "hidden")) "PRIVATE  ·  " else "") + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} videos"
             1 -> "${m.getAsJsonArray("units").size()} units, ${lecturesIn(m)} lectures"
             else -> "${lecturesIn(m)} lectures"
         }
@@ -153,7 +153,7 @@ class AdminContentActivity : BaseActivity() {
         })
     }
 
-    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val editId: Int?, val lvl: Int)
+    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val initialHidden: Boolean, val editId: Int?, val lvl: Int)
 
     @Composable
     private fun Root(glassOn: Boolean) {
@@ -222,7 +222,7 @@ class AdminContentActivity : BaseActivity() {
                                 onClick = { path = path + Models.num(m, "id") },
                                 onEdit = {
                                     folderDialog = FolderDialogState(
-                                        "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.num(m, "id"), lvl,
+                                        "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.bool(m, "hidden"), Models.num(m, "id"), lvl,
                                     )
                                 },
                                 onDelete = { deleteDialog = m to false },
@@ -245,7 +245,7 @@ class AdminContentActivity : BaseActivity() {
             ExtendedFloatingActionButton(
                 onClick = {
                     if (lvl > 0) showAddChoice = true
-                    else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", null, lvl)
+                    else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", false, null, lvl)
                 },
                 containerColor = cs.primary,
                 contentColor = cs.onPrimary,
@@ -268,26 +268,18 @@ class AdminContentActivity : BaseActivity() {
                         if (lvl < 3) {
                             ChoiceCard("New ${WORDS[lvl]}", "Create a folder inside this ${WORDS[lvl - 1]}", icon = R.drawable.m_folder_outline) {
                                 showAddChoice = false
-                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", null, lvl)
+                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", false, null, lvl)
                             }
                         }
                         ChoiceCard("New lecture here", "Add a video or PDF directly inside", icon = R.drawable.m_play) {
                             showAddChoice = false
                             lectureDialog = true to null
                         }
-                        ChoiceCard("Smart Auto-Organize Topic", "1 topic link: auto-creates Seasons/Folders, groups qualities & attaches PDFs", icon = R.drawable.m_folder_outline) {
-                            showAddChoice = false
-                            showSmartTopicDialog = true
-                        }
                         ChoiceCard("Import from TG Topic", "Bulk-add & auto-sync videos from a Telegram topic", icon = R.drawable.m_play) {
                             showAddChoice = false
                             showTgTopicDialog = true
                         }
-                        ChoiceCard("Multi-Quality TG Topics", "Link 360p, 480p, 720p, 1080p & 2K topics together", icon = R.drawable.m_play) {
-                            showAddChoice = false
-                            showMqTopicDialog = true
-                        }
-                        ChoiceCard("Manage TG Auto-Sync", "View, sync now, or unlink auto-synced topics", icon = R.drawable.m_folder_outline) {
+                        ChoiceCard("Manual TG Sync", "Manually sync linked Telegram topics on demand", icon = R.drawable.m_folder_outline) {
                             showAddChoice = false
                             showManageSync = true
                             syncBusy = true
@@ -313,6 +305,7 @@ class AdminContentActivity : BaseActivity() {
             var name by remember(st) { mutableStateOf(st.initialName) }
             var thumb by remember(st) { mutableStateOf(st.initialThumb) }
             var category by remember(st) { mutableStateOf(st.initialCat.ifEmpty { "courses" }) }
+            var isPrivate by remember(st) { mutableStateOf(st.initialHidden) }
             AlertDialog(
                 onDismissRequest = { folderDialog = null },
                 title = { Text(st.title, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
@@ -331,7 +324,7 @@ class AdminContentActivity : BaseActivity() {
                         )
                         if (st.lvl == 0) {
                             Text("Home Category", color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            val cats = listOf("courses" to "Courses", "anime" to "Anime", "movies" to "Movies", "drama" to "Drama", "ebooks" to "eBooks", "more" to "More")
+                            val cats = listOf("courses" to "Courses", "tests" to "Tests", "syllabus" to "Syllabus", "notice" to "Notice", "study_material" to "Material", "pyq" to "PYQ Bank")
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 cats.chunked(3).forEach { row ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -351,6 +344,13 @@ class AdminContentActivity : BaseActivity() {
                                     }
                                 }
                             }
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Private Course (Admin Only)", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (isPrivate) "Hidden from students" else "Visible to all students", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                }
+                                Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
+                            }
                         }
                         Text(
                             "Image link, Google Drive link (shared with anyone) or a public Telegram post link.",
@@ -368,9 +368,9 @@ class AdminContentActivity : BaseActivity() {
                             folderDialog = null
                             if (st.editId == null) {
                                 val parentId: Int? = if (st.lvl == 0) null else path[st.lvl - 1]
-                                change(Api.Job { Api.addItem(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null); null }, "Added.")
+                                change(Api.Job { Api.addItem(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) isPrivate else null); null }, "Added.")
                             } else {
-                                change(Api.Job { Api.renameItem(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null); null }, "Saved.")
+                                change(Api.Job { Api.renameItem(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) isPrivate else null); null }, "Saved.")
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),

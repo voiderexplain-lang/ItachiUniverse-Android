@@ -85,12 +85,12 @@ class CategoryActivity : BaseActivity() {
         val catKey = (intent.getStringExtra("cat") ?: "courses").lowercase()
         val catTitle = when (catKey) {
             "courses" -> "Courses"
-            "anime" -> "Anime"
-            "movies" -> "Movies"
-            "drama" -> "Drama"
-            "ebooks" -> "eBooks"
-            "more" -> "More"
-            else -> "All Collections"
+            "tests" -> "Tests"
+            "syllabus" -> "Syllabus"
+            "notice" -> "Notice"
+            "study_material" -> "Study Material"
+            "pyq" -> "PYQ Bank"
+            else -> "All Courses"
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val dark = UI.dark(this)
@@ -128,7 +128,7 @@ class CategoryActivity : BaseActivity() {
                             b.direct.lectures.any { it.title.lowercase().contains(q) }
                     }
                 }
-                val isPoster = catKey in listOf("anime", "movies", "drama")
+                val isPoster = false
 
                 Box(Modifier.fillMaxSize().background(cs.background)) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
@@ -251,7 +251,7 @@ class CategoryActivity : BaseActivity() {
                                         Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                                             FolderCard(
                                                 title = b.name,
-                                                pills = listOf("${b.subjects.size} folders", "${b.lectures()} videos"),
+                                                pills = if (b.hidden) listOf("PRIVATE", "${b.subjects.size} folders", "${b.lectures()} videos") else listOf("${b.subjects.size} folders", "${b.lectures()} videos"),
                                                 kind = "batch", id = b.id, thumbV = b.thumbV,
                                                 tint = Color(b.tint or 0xFF000000.toInt()),
                                                 icon = if (catKey == "ebooks") R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,

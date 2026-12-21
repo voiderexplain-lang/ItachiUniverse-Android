@@ -327,6 +327,7 @@ class WebShellActivity : BaseActivity() {
 
         setContentView(rootFrame)
 
+        // Smart SPA Back handling + Double-back to exit (never closes app unexpectedly)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (customView != null) {
