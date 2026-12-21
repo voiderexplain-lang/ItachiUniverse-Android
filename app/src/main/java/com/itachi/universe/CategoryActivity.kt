@@ -212,7 +212,7 @@ class CategoryActivity : BaseActivity() {
                                         )
                                         Text(
                                             if (q.isNotEmpty()) "Try another search keyword."
-                                            else "Add folders under $catTitle in Admin Panel to show them here.",
+                                            else "Nothing published yet. Check back soon!",
                                             color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = TextAlign.Center,
                                         )
                                     }
@@ -251,7 +251,7 @@ class CategoryActivity : BaseActivity() {
                                         Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                                             FolderCard(
                                                 title = b.name,
-                                                pills = if (b.hidden) listOf("PRIVATE", "${b.subjects.size} folders", "${b.lectures()} videos") else listOf("${b.subjects.size} folders", "${b.lectures()} videos"),
+                                                pills = if ("admin".equals(b.visibility, true)) listOf("PRIVATE", "${b.subjects.size} folders", "${b.lectures()} videos") else listOf("${b.subjects.size} folders", "${b.lectures()} videos"),
                                                 kind = "batch", id = b.id, thumbV = b.thumbV,
                                                 tint = Color(b.tint or 0xFF000000.toInt()),
                                                 icon = if (catKey == "ebooks") R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,

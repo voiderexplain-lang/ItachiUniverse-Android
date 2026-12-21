@@ -39,6 +39,7 @@ class AdminContentActivity : BaseActivity() {
 
     private var data by mutableStateOf(JsonArray())
     private var path by mutableStateOf<List<Int>>(emptyList())
+    private var selectedCat by mutableStateOf<String?>(null)
     private var loading by mutableStateOf(true)
     private var error by mutableStateOf<String?>(null)
 
@@ -54,8 +55,9 @@ class AdminContentActivity : BaseActivity() {
     }
 
     private fun goUp() {
-        if (path.isEmpty()) { finish(); return }
-        path = path.dropLast(1)
+        if (path.isNotEmpty()) { path = path.dropLast(1); return }
+        if (selectedCat != null) { selectedCat = null; return }
+        finish()
     }
 
     private fun toLogin() {
@@ -117,7 +119,7 @@ class AdminContentActivity : BaseActivity() {
             return parts.joinToString("  \u00B7  ")
         }
         return when (lvl) {
-            0 -> (if (Models.bool(m, "hidden")) "HIDDEN  ·  " else "") + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} videos"
+            0 -> (when (Models.str(m, "visibility")) { "hidden" -> "HIDDEN  ·  "; "admin" -> "PRIVATE  ·  "; else -> "" }) + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} videos"
             1 -> "${m.getAsJsonArray("units").size()} units, ${lecturesIn(m)} lectures"
             else -> "${lecturesIn(m)} lectures"
         }
@@ -153,7 +155,7 @@ class AdminContentActivity : BaseActivity() {
         })
     }
 
-    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val initialHidden: Boolean, val editId: Int?, val lvl: Int)
+    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val initialVis: String, val editId: Int?, val lvl: Int)
 
     @Composable
     private fun Root(glassOn: Boolean) {
@@ -161,7 +163,12 @@ class AdminContentActivity : BaseActivity() {
         val lvl = path.size
         val curObj = current(data, path, lvl)
         val caption = if (lvl == 0) "Admin" else "Back"
-        val title = if (lvl == 0) "Lectures" else curObj?.let { titleOf(it) } ?: "Lectures"
+        val catNames = mapOf("courses" to "Courses", "tests" to "Tests", "syllabus" to "Syllabus", "notice" to "Notice", "study_material" to "Study Material", "pyq" to "PYQ Bank")
+        val title = when {
+            lvl > 0 -> curObj?.let { titleOf(it) } ?: "Content"
+            selectedCat != null -> catNames[selectedCat] ?: "Content"
+            else -> "Content Manager"
+        }
 
         var showAddChoice by remember { mutableStateOf(false) }
         var folderDialog by remember { mutableStateOf<FolderDialogState?>(null) }
@@ -177,7 +184,12 @@ class AdminContentActivity : BaseActivity() {
 
         BackHandler { goUp() }
 
-        val folderItems = remember(data, path) { folders(data, path) }
+        val rawFolderItems = remember(data, path) { folders(data, path) }
+        val folderItems = remember(rawFolderItems, lvl, selectedCat) {
+            if (lvl == 0 && selectedCat != null) {
+                rawFolderItems.filter { Models.str(it, "category").ifEmpty { "courses" }.equals(selectedCat, ignoreCase = true) }
+            } else rawFolderItems
+        }
         val lectureItems = remember(data, path) { lecturesHere(data, path) }
 
         Box(Modifier.fillMaxSize()) {
@@ -214,6 +226,40 @@ class AdminContentActivity : BaseActivity() {
                             }
                         }
                     } else {
+                        if (lvl == 0 && selectedCat == null) {
+                            val catOrder = listOf(
+                                "courses" to "Courses",
+                                "tests" to "Tests",
+                                "syllabus" to "Syllabus",
+                                "notice" to "Notice",
+                                "study_material" to "Study Material",
+                                "pyq" to "PYQ Bank",
+                            )
+                            items(catOrder, key = { "cat_${it.first}" }) { (ck, cl) ->
+                                val cnt = rawFolderItems.count { Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
+                                val shape = RoundedCornerShape(22.dp)
+                                Row(
+                                    Modifier.fillMaxWidth().cardSurface(shape)
+                                        .clickable { selectedCat = ck }
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
+                                            .background(Brush.linearGradient(listOf(cs.primary, Color(0xFF4A0D16)))),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        MIcon(R.drawable.m_folder_outline, Color.White, 22.dp)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(cl, color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFont)
+                                        Text("$cnt folder(s)", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                    }
+                                    Text("›", color = cs.onSurfaceVariant, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        } else {
                         items(folderItems, key = { "f-${Models.num(it, "id")}" }) { m ->
                             ContentCard(
                                 m = m,
@@ -222,7 +268,7 @@ class AdminContentActivity : BaseActivity() {
                                 onClick = { path = path + Models.num(m, "id") },
                                 onEdit = {
                                     folderDialog = FolderDialogState(
-                                        "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.bool(m, "hidden"), Models.num(m, "id"), lvl,
+                                        "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.str(m, "visibility").ifEmpty { if (Models.bool(m, "hidden")) "hidden" else "public" }, Models.num(m, "id"), lvl,
                                     )
                                 },
                                 onDelete = { deleteDialog = m to false },
@@ -238,6 +284,7 @@ class AdminContentActivity : BaseActivity() {
                                 onDelete = { deleteDialog = m to true },
                             )
                         }
+                        }
                     }
                 }
             }
@@ -245,7 +292,7 @@ class AdminContentActivity : BaseActivity() {
             ExtendedFloatingActionButton(
                 onClick = {
                     if (lvl > 0) showAddChoice = true
-                    else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", false, null, lvl)
+                    else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", selectedCat ?: "courses", "public", null, lvl)
                 },
                 containerColor = cs.primary,
                 contentColor = cs.onPrimary,
@@ -268,7 +315,7 @@ class AdminContentActivity : BaseActivity() {
                         if (lvl < 3) {
                             ChoiceCard("New ${WORDS[lvl]}", "Create a folder inside this ${WORDS[lvl - 1]}", icon = R.drawable.m_folder_outline) {
                                 showAddChoice = false
-                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", false, null, lvl)
+                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", selectedCat ?: "courses", "public", null, lvl)
                             }
                         }
                         ChoiceCard("New lecture here", "Add a video or PDF directly inside", icon = R.drawable.m_play) {
@@ -305,7 +352,8 @@ class AdminContentActivity : BaseActivity() {
             var name by remember(st) { mutableStateOf(st.initialName) }
             var thumb by remember(st) { mutableStateOf(st.initialThumb) }
             var category by remember(st) { mutableStateOf(st.initialCat.ifEmpty { "courses" }) }
-            var isPrivate by remember(st) { mutableStateOf(st.initialHidden) }
+            var privateAdmin by remember(st) { mutableStateOf(st.initialVis == "admin") }
+            var hideEverywhere by remember(st) { mutableStateOf(st.initialVis == "hidden") }
             AlertDialog(
                 onDismissRequest = { folderDialog = null },
                 title = { Text(st.title, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
@@ -346,10 +394,17 @@ class AdminContentActivity : BaseActivity() {
                             }
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Hide Everywhere (Admin Panel Only)", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(if (isPrivate) "Hidden from Home & all users (only here)" else "Visible to all students", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                    Text("Private (Admin Device Only)", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Shows on Admin Home/Library, hidden from students", color = cs.onSurfaceVariant, fontSize = 11.sp)
                                 }
-                                Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
+                                Switch(checked = privateAdmin, onCheckedChange = { privateAdmin = it; if (it) hideEverywhere = false })
+                            }
+                            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Hide Everywhere (Panel Only)", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Hidden from everyone (even Admin Home)", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                }
+                                Switch(checked = hideEverywhere, onCheckedChange = { hideEverywhere = it; if (it) privateAdmin = false })
                             }
                         }
                         Text(
@@ -368,9 +423,9 @@ class AdminContentActivity : BaseActivity() {
                             folderDialog = null
                             if (st.editId == null) {
                                 val parentId: Int? = if (st.lvl == 0) null else path[st.lvl - 1]
-                                change(Api.Job { Api.addItem(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) isPrivate else null); null }, "Added.")
+                                val visOut = when { hideEverywhere -> "hidden"; privateAdmin -> "admin"; else -> "public" }; change(Api.Job { Api.addItemVis(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null); null }, "Added.")
                             } else {
-                                change(Api.Job { Api.renameItem(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) isPrivate else null); null }, "Saved.")
+                                val visOut = when { hideEverywhere -> "hidden"; privateAdmin -> "admin"; else -> "public" }; change(Api.Job { Api.renameItemVis(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null); null }, "Saved.")
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),

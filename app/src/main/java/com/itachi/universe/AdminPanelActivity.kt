@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -100,7 +101,6 @@ class AdminPanelActivity : BaseActivity() {
         var changeDeviceFor by remember { mutableStateOf<Models.AdminKey?>(null) }
         var deleteKeyFor by remember { mutableStateOf<Models.AdminKey?>(null) }
 
-        // Debounced search whenever query changes
         var firstSearch by remember { mutableStateOf(true) }
         LaunchedEffect(query) {
             if (firstSearch) { firstSearch = false; return@LaunchedEffect }
@@ -108,179 +108,137 @@ class AdminPanelActivity : BaseActivity() {
             load()
         }
 
-        Box(Modifier.fillMaxSize()) {
-            ScreenScaffold(glassOn, "Owner", "Admin panel", { finish() }) { pad ->
+        Box(Modifier.fillMaxSize().background(cs.background)) {
+            ScreenScaffold(glassOn, "Control Center", "Admin Studio", { finish() }) { pad ->
                 LazyColumn(
                     Modifier.fillMaxSize().imePadding(),
                     contentPadding = PaddingValues(
-                        start = 18.dp, end = 18.dp,
-                        top = pad.calculateTopPadding(), bottom = 104.dp,
+                        start = 16.dp, end = 16.dp,
+                        top = pad.calculateTopPadding(), bottom = 108.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Quick actions bar
-                    item(key = "actions") {
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ActionChip("App Control") { startActivity(Intent(this@AdminPanelActivity, AdminAppControlActivity::class.java)) }
-                            ActionChip("Tests & VVI") { startActivity(Intent(this@AdminPanelActivity, AdminStudyActivity::class.java)) }
-                            ActionChip("Lectures") { startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java)) }
-                            ActionChip("Live Shell") { startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java)) }
-                            ActionChip("Cookies") { startActivity(Intent(this@AdminPanelActivity, AdminCookiesActivity::class.java)) }
-                            ActionChip("About page") { startActivity(Intent(this@AdminPanelActivity, AdminAboutActivity::class.java)) }
-                            ActionChip("Home notice") { showNotice = true }
-                            ActionChip("Log out", danger = true) {
-                                Api.adminLogout()
-                                toLogin()
-                            }
-                        }
-                    }
-
-                    // Server & Streams Control Center (Termux Shell + Refresh/Remove All URLs)
-                    item(key = "server_control") {
-                        val shape = RoundedCornerShape(24.dp)
+                    // 1. Hero Sales & Status Banner (sleek gradient card)
+                    item(key = "hero") {
+                        val s = stats
                         Column(
-                            Modifier.fillMaxWidth().cardSurface(shape).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(Brush.linearGradient(listOf(cs.primary, Color(0xFF560D1B))))
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Server & Stream Control", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont)
-                                    Text("Live Render logs, shell commands & cached stream URLs", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                    Text("REVENUE", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                    Text("₹${s?.revenue ?: 0}", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black, fontFamily = DisplayFont)
                                 }
-                            }
-                            Button(
-                                onClick = { startActivity(Intent(this@AdminPanelActivity, AdminAppControlActivity::class.java)) },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Live App Control Center (Texts, Screenshots, Player 2, Downloads)", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { startActivity(Intent(this@AdminPanelActivity, AdminStudyActivity::class.java)) },
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Tests (.txt), VVI Questions & Google AI Studio Key", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("${s?.orders ?: 0} orders", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text("${s?.ordersToday ?: 0} today", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
+                                }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java)) },
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("Live Shell", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        change(Api.Job { Api.adminRefreshStreamUrls(); null }, "Refreshing all stream URLs in background.")
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("Refresh URLs", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = { startActivity(Intent(this@AdminPanelActivity, AdminCookiesActivity::class.java)) },
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Encrypted Cookies (Per-App Vault)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            OutlinedButton(
-                                onClick = { confirmClearUrls = true },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Remove all cached stream URLs", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-
-                    // Stats row + sales card
-                    stats?.let { s ->
-                        item(key = "stats") {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Total", s.total, Modifier.weight(1f))
-                                StatTile("Active", s.active, Modifier.weight(1f))
-                                StatTile("Expired", s.expired, Modifier.weight(1f))
-                                StatTile("Revoked", s.revoked, Modifier.weight(1f))
-                            }
-                        }
-                        item(key = "sales") {
-                            val shape = RoundedCornerShape(24.dp)
-                            Column(Modifier.fillMaxWidth().cardSurface(shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Sales", color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                Text(
-                                    "\u20B9${s.revenue} total  \u00B7  ${s.orders} orders",
-                                    color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont,
-                                )
-                                Text(
-                                    "\u20B9${s.revenueWeek} in the last 7 days  \u00B7  ${s.ordersToday} orders today",
-                                    color = cs.onSurfaceVariant, fontSize = 13.sp,
-                                )
-                                if (s.top.isNotEmpty()) {
-                                    Spacer(Modifier.height(6.dp))
-                                    Text("Most watched", color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                    s.top.forEachIndexed { idx, line ->
-                                        Text("${idx + 1}. $line", color = cs.onSurface, fontSize = 13.sp)
+                                listOf(
+                                    "Total" to (s?.total ?: 0),
+                                    "Active" to (s?.active ?: 0),
+                                    "Expired" to (s?.expired ?: 0),
+                                    "Revoked" to (s?.revoked ?: 0),
+                                ).forEach { (lbl, num) ->
+                                    Column(
+                                        Modifier.weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                            .padding(vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text("$num", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(lbl, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Search field
-                    item(key = "search") {
+                    // 2. Clean 2x3 Management Grid
+                    item(key = "grid_hdr") {
+                        Text("Workspace", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont)
+                    }
+                    item(key = "grid_1") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            DashCard("Content", "Courses & Folders", R.drawable.m_folder_outline, Color(0xFFE53955), Modifier.weight(1f)) {
+                                startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java))
+                            }
+                            DashCard("Tests & VVI", "MCQ & AI Bank", R.drawable.m_book_open_variant_outline, Color(0xFF0EA5E9), Modifier.weight(1f)) {
+                                startActivity(Intent(this@AdminPanelActivity, AdminStudyActivity::class.java))
+                            }
+                        }
+                    }
+                    item(key = "grid_2") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            DashCard("Manual Sync", "Telegram Topics", R.drawable.m_download, Color(0xFF10B981), Modifier.weight(1f)) {
+                                toast("Syncing Telegram topics...")
+                                run(Api.Job { Api.syncTgTopicsNow() }, object : Api.Callback<JsonObject> {
+                                    override fun onSuccess(r: JsonObject) {
+                                        toast("Synced: +${Models.num(r, "added")} added, -${Models.num(r, "removed")} removed")
+                                    }
+                                    override fun onError(e: Api.ApiException) { toast(e.message ?: "Sync failed.") }
+                                })
+                            }
+                            DashCard("App Control", "Texts & Toggles", R.drawable.m_cog_outline, Color(0xFF8B5CF6), Modifier.weight(1f)) {
+                                startActivity(Intent(this@AdminPanelActivity, AdminAppControlActivity::class.java))
+                            }
+                        }
+                    }
+                    item(key = "grid_3") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            DashCard("Notice Banner", "Send Alert", R.drawable.m_information_outline, Color(0xFFF59E0B), Modifier.weight(1f)) {
+                                showNotice = true
+                            }
+                            DashCard("Live Console", "Server Logs", R.drawable.m_shield_account_outline, Color(0xFFEC4899), Modifier.weight(1f)) {
+                                startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java))
+                            }
+                        }
+                    }
+
+                    // 3. Compact Tools Strip
+                    item(key = "tools_strip") {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ActionChip("Cookies") { startActivity(Intent(this@AdminPanelActivity, AdminCookiesActivity::class.java)) }
+                            ActionChip("About Page") { startActivity(Intent(this@AdminPanelActivity, AdminAboutActivity::class.java)) }
+                            ActionChip("Clear Cache", danger = true) { confirmClearUrls = true }
+                        }
+                    }
+
+                    // 4. Student Keys Search & List
+                    item(key = "keys_hdr") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Student Keys (${keys.size})", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { load() }) { Text("Refresh") }
+                        }
+                    }
+                    item(key = "keys_search") {
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = { Text("Search by key, device or name") },
-                            leadingIcon = { MIcon(R.drawable.m_magnify, cs.onSurfaceVariant, 20.dp) },
-                            trailingIcon = if (query.isNotEmpty()) {
-                                { IconButton(onClick = { query = "" }) { MIcon(R.drawable.ic_close, cs.onSurfaceVariant, 18.dp) } }
-                            } else null,
+                            placeholder = { Text("Search key, note or device...") },
                             singleLine = true,
-                            shape = RoundedCornerShape(28.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = cs.surfaceContainerHigh,
-                                unfocusedContainerColor = cs.surfaceContainerHigh,
-                                focusedBorderColor = cs.primary,
-                                unfocusedBorderColor = cs.outlineVariant,
-                            ),
+                            shape = RoundedCornerShape(24.dp),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-
-                    // Keys list / loading / error
                     if (loading && keys.isEmpty()) {
-                        item(key = "loading") {
-                            Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
+                        item(key = "k_load") {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = cs.primary)
                             }
                         }
-                    } else if (error != null) {
-                        item(key = "error") {
-                            val shape = RoundedCornerShape(24.dp)
-                            Column(Modifier.fillMaxWidth().cardSurface(shape).padding(16.dp)) {
-                                Text(error ?: "", color = cs.onSurfaceVariant, fontSize = 14.sp)
-                                TextButton(onClick = { load() }) { Text("Try again") }
-                            }
-                        }
                     } else if (keys.isEmpty()) {
-                        item(key = "empty") {
-                            Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
-                                Text("No keys here yet.", color = cs.onSurfaceVariant, fontSize = 14.sp)
-                            }
+                        item(key = "k_empty") {
+                            Text("No keys found.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
                         }
                     } else {
                         items(keys, key = { it.key }) { k ->
@@ -294,7 +252,6 @@ class AdminPanelActivity : BaseActivity() {
                 }
             }
 
-            // Floating red New Key button
             ExtendedFloatingActionButton(
                 onClick = { showCreate = true },
                 containerColor = cs.primary,
@@ -305,54 +262,36 @@ class AdminPanelActivity : BaseActivity() {
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(end = 20.dp, bottom = 20.dp),
             ) {
-                Text("+  New key", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("+  New Key", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
         }
 
-        if (showNotice) NoticeDialog(onDismiss = { showNotice = false })
+        if (showCreate) {
+            CreateKeyDialog(
+                onDismiss = { showCreate = false },
+                onCreated = { showCreate = false; toast("Key created."); load() },
+            )
+        }
+        if (showNotice) {
+            NoticeDialog(onDismiss = { showNotice = false })
+        }
         if (confirmClearUrls) {
             AlertDialog(
                 onDismissRequest = { confirmClearUrls = false },
-                title = { Text("Remove all stream URLs?", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
-                text = { Text("This clears all cached YouTube stream URLs from server RAM and database. Fresh URLs will be extracted automatically on next refresh or play.") },
+                title = { Text("Clear cached links?", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+                text = { Text("Removes temporary cached stream links from the server.") },
                 dismissButton = { TextButton(onClick = { confirmClearUrls = false }) { Text("Cancel") } },
                 confirmButton = {
-                    TextButton(onClick = {
-                        confirmClearUrls = false
-                        run(Api.Job<Int> { Api.adminClearStreamUrls() }, object : Api.Callback<Int> {
-                            override fun onSuccess(n: Int) { toast("Removed $n cached stream URLs.") }
-                            override fun onError(e: Api.ApiException) { toast(e.message ?: "Failed to clear URLs.") }
-                        })
-                    }) { Text("Remove all", color = cs.error, fontWeight = FontWeight.Bold) }
-                },
-            )
-        }
-        if (showCreate) CreateKeyDialog(
-            onDismiss = { showCreate = false },
-            onCreated = { k -> showCreate = false; load(); createdKey = k },
-        )
-        createdKey?.let { k ->
-            val msg = "Your Itachi Universe premium key:\n${k.key}\n\nValid until ${date(k.expiresAt)}. It works only on your device."
-            AlertDialog(
-                onDismissRequest = { createdKey = null },
-                title = { Text("Key created", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(k.key, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text("Valid until ${date(k.expiresAt)}", color = cs.onSurfaceVariant, fontSize = 13.sp)
-                    }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = { copyToClipboard(k.key, "Key copied.") }) { Text("Copy key") }
-                        TextButton(onClick = { copyToClipboard(msg, "Message copied. Paste it in Telegram or WhatsApp.") }) { Text("Copy msg") }
-                    }
-                },
-                confirmButton = {
                     Button(
-                        onClick = { createdKey = null },
+                        onClick = {
+                            confirmClearUrls = false
+                            run(Api.Job { Api.adminClearStreams() }, object : Api.Callback<Int> {
+                                override fun onSuccess(n: Int) { toast("Cleared $n cached links.") }
+                                override fun onError(e: Api.ApiException) { toast(e.message ?: "Failed.") }
+                            })
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-                    ) { Text("Done") }
+                    ) { Text("Clear") }
                 },
             )
         }
@@ -397,6 +336,31 @@ class AdminPanelActivity : BaseActivity() {
                     ) { Text("Delete") }
                 },
             )
+        }
+    }
+
+    @Composable
+    private fun DashCard(title: String, sub: String, iconRes: Int, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+        val cs = MaterialTheme.colorScheme
+        val shape = RoundedCornerShape(22.dp)
+        Column(
+            modifier = modifier
+                .clip(shape)
+                .cardSurface(shape)
+                .clickable(onClick = onClick)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                MIcon(iconRes, accent, 20.dp)
+            }
+            Column {
+                Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFont)
+                Text(sub, color = cs.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
+            }
         }
     }
 

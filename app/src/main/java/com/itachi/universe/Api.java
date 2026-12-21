@@ -565,6 +565,25 @@ public final class Api {
         addItem(kind, name, parentId, thumb, category, null);
     }
 
+    public static void addItemVis(String kind, String name, Integer parentId, String thumb, String category, String visibility) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("name", name);
+        body.addProperty("thumb_url", thumb);
+        body.addProperty("parent_id", parentId);
+        if (category != null && !category.isEmpty()) body.addProperty("category", category);
+        if (visibility != null && !visibility.isEmpty()) body.addProperty("visibility", visibility);
+        call("POST", "/admin/" + kind, body);
+    }
+
+    public static void renameItemVis(String kind, int id, String name, String thumb, String category, String visibility) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("name", name);
+        body.addProperty("thumb_url", thumb);
+        if (category != null && !category.isEmpty()) body.addProperty("category", category);
+        if (visibility != null && !visibility.isEmpty()) body.addProperty("visibility", visibility);
+        call("PATCH", "/admin/" + kind + "/" + id, body);
+    }
+
     public static void addItem(String kind, String name, Integer parentId, String thumb, String category, Boolean hidden) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);

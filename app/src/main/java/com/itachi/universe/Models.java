@@ -50,6 +50,7 @@ public final class Models {
         public int id;
         public String category = "courses";
         public boolean hidden = false;
+        public String visibility = "public";
         public String thumbV = "";
         public int tint;
         public List<Subject> subjects = new ArrayList<>();
@@ -233,7 +234,9 @@ public final class Models {
             batch.id = num(b, "id");
             String cat = str(b, "category");
             batch.category = (cat == null || cat.isEmpty()) ? "courses" : cat.toLowerCase();
-            batch.hidden = bool(b, "hidden");
+            String vis = str(b, "visibility");
+            batch.visibility = (vis == null || vis.isEmpty()) ? (bool(b, "hidden") ? "admin" : "public") : vis.toLowerCase();
+            batch.hidden = !"public".equals(batch.visibility);
             batch.thumbV = str(b, "thumb_v");
             batch.tint = TINTS[bi % 4];
             batch.direct.name = "Videos";
