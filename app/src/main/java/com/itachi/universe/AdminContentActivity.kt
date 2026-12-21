@@ -117,7 +117,7 @@ class AdminContentActivity : BaseActivity() {
             return parts.joinToString("  \u00B7  ")
         }
         return when (lvl) {
-            0 -> (if (Models.bool(m, "hidden")) "PRIVATE  ·  " else "") + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} videos"
+            0 -> (if (Models.bool(m, "hidden")) "HIDDEN  ·  " else "") + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} videos"
             1 -> "${m.getAsJsonArray("units").size()} units, ${lecturesIn(m)} lectures"
             else -> "${lecturesIn(m)} lectures"
         }
@@ -346,8 +346,8 @@ class AdminContentActivity : BaseActivity() {
                             }
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Private Course (Admin Only)", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(if (isPrivate) "Hidden from students" else "Visible to all students", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                    Text("Hide Everywhere (Admin Panel Only)", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (isPrivate) "Hidden from Home & all users (only here)" else "Visible to all students", color = cs.onSurfaceVariant, fontSize = 11.sp)
                                 }
                                 Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
                             }

@@ -132,9 +132,9 @@ class AdminAppControlActivity : BaseActivity() {
         var enableSavedTab by remember { mutableStateOf(true) }
         var enableCopyStream by remember { mutableStateOf(true) }
         var enableDemoMode by remember { mutableStateOf(true) }
-        val catDlKeys = remember { listOf("courses" to "Courses", "anime" to "Anime", "movies" to "Movies", "drama" to "Drama", "ebooks" to "eBooks", "more" to "More") }
-        val dlAppMap = remember { mutableStateMapOf("courses" to true, "anime" to false, "movies" to false, "drama" to false, "ebooks" to true, "more" to true) }
-        val dlTgMap = remember { mutableStateMapOf("courses" to false, "anime" to true, "movies" to true, "drama" to true, "ebooks" to false, "more" to false) }
+        val catDlKeys = remember { listOf("courses" to "Courses", "tests" to "Tests", "syllabus" to "Syllabus", "notice" to "Notice", "study_material" to "Study Material", "pyq" to "PYQ Bank") }
+        val dlAppMap = remember { mutableStateMapOf("courses" to true, "tests" to false, "syllabus" to true, "notice" to false, "study_material" to true, "pyq" to true) }
+        val dlTgMap = remember { mutableStateMapOf("courses" to false, "tests" to false, "syllabus" to false, "notice" to false, "study_material" to false, "pyq" to false) }
 
         // Maintenance & Update
         var maintenanceMode by remember { mutableStateOf(false) }
@@ -178,7 +178,7 @@ class AdminAppControlActivity : BaseActivity() {
             enableCopyStream = b("enable_copy_stream_url", true)
             enableDemoMode = b("enable_demo_mode", true)
             for ((ck, _) in catDlKeys) {
-                val appDef = ck in listOf("courses", "ebooks", "more")
+                val appDef = ck in listOf("courses", "syllabus", "study_material", "pyq")
                 dlAppMap[ck] = b("dl_app_$ck", appDef)
                 dlTgMap[ck] = b("dl_tg_$ck", !appDef)
             }
@@ -567,7 +567,7 @@ class AdminAppControlActivity : BaseActivity() {
                                         ) { dlAppMap[ck] = it }
                                         ToggleRow(
                                             "$cl: Download by Telegram",
-                                            "Redirect $cl downloads to your OTP Telegram bot to send files",
+                                            "Send $cl files via your Telegram bot",
                                             dlTgMap[ck] ?: false,
                                         ) { dlTgMap[ck] = it }
                                     }
