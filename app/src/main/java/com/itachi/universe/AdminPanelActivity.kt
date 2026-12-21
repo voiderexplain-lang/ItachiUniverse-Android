@@ -285,7 +285,7 @@ class AdminPanelActivity : BaseActivity() {
                     Button(
                         onClick = {
                             confirmClearUrls = false
-                            run(Api.Job { Api.adminClearStreams() }, object : Api.Callback<Int> {
+                            run(Api.Job { Api.adminClearStreamUrls() }, object : Api.Callback<Int> {
                                 override fun onSuccess(n: Int) { toast("Cleared $n cached links.") }
                                 override fun onError(e: Api.ApiException) { toast(e.message ?: "Failed.") }
                             })
