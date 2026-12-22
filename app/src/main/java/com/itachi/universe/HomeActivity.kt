@@ -305,20 +305,33 @@ class HomeActivity : BaseActivity() {
                     }
                 }
             }
-        } else if (Catalog.batches.isEmpty()) {
-            item(key = "none$v") { Text("Nothing here yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
-            Catalog.batches.forEachIndexed { index, b ->
-                item(key = "b${b.id}") {
-                    FolderCard(
-                        title = b.name,
-                        pills = listOf("${b.subjects.size} folders", "${b.lectures()} videos"),
-                        kind = "batch", id = b.id, thumbV = b.thumbV,
-                        tint = Color(b.tint or 0xFF000000.toInt()),
-                        icon = if (index % 2 == 0) R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,
-                        onClick = { openBatch(index) },
-                        modifier = Modifier.padding(bottom = 12.dp),
-                    )
+            val libItems = Catalog.batches.mapIndexedNotNull { index, b ->
+                if (!b.isDirectRoot() && (b.category.equals("courses", ignoreCase = true) || b.visibility.equals("admin", ignoreCase = true))) {
+                    index to b
+                } else null
+            }
+            if (libItems.isEmpty()) {
+                item(key = "none$v") { Text("Nothing here yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            } else {
+                libItems.forEach { (index, b) ->
+                    item(key = "b${b.id}") {
+                        val libPills = buildList {
+                            if (b.isNew) add("NEW")
+                            if ("admin".equals(b.visibility, true)) add("PRIVATE")
+                            add("${b.subjects.size} folders")
+                            add("${b.lectures()} videos")
+                        }
+                        FolderCard(
+                            title = b.name,
+                            pills = libPills,
+                            kind = "batch", id = b.id, thumbV = b.thumbV,
+                            tint = Color(b.tint or 0xFF000000.toInt()),
+                            icon = if (index % 2 == 0) R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,
+                            onClick = { openBatch(index) },
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
+                    }
                 }
             }
         }
