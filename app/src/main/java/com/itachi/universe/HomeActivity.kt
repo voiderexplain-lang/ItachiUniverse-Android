@@ -357,11 +357,18 @@ class HomeActivity : BaseActivity() {
                                 Text("Hello, $uName", color = cs.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 Text(RemoteConfig.text("app_name", "Itachi Universe"), color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp)
                             }
-                            Text(
-                                if (Access.isDemo()) RemoteConfig.text("badge_demo", "DEMO") else RemoteConfig.text("badge_premium", "PREMIUM"), color = cs.onPrimaryContainer, fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                                modifier = Modifier.background(cs.primaryContainer, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFFE53935))
+                                    .clickable { startActivity(Intent(this@HomeActivity, CategoryActivity::class.java).putExtra("cat", "live")) }
+                                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
+                                Text("LIVE", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                            }
                         }
                     }
                     item {
@@ -436,6 +443,7 @@ class HomeActivity : BaseActivity() {
                         item(key = "hub_grid") {
                             val hubItems = listOf(
                                 Triple("courses", "Courses", "Batches"),
+                                Triple("live", "Live", "Live Classes"),
                                 Triple("tests", "Tests", "MCQ & Quiz"),
                                 Triple("syllabus", "Syllabus", "Branch & Sem"),
                                 Triple("notice", "Notice", "Updates"),
@@ -450,7 +458,9 @@ class HomeActivity : BaseActivity() {
                                     ) {
                                         rowItems.forEach { (key, title, badge) ->
                                             val count = remember(version, Catalog.batches.size) {
-                                                Catalog.batches.count { it.category.equals(key, ignoreCase = true) }
+                                                val fCnt = Catalog.batches.count { !it.isDirectRoot() && it.category.equals(key, ignoreCase = true) }
+                                                val dCnt = Catalog.batches.filter { it.isDirectRoot() && it.category.equals(key, ignoreCase = true) }.sumOf { it.direct.lectures.size }
+                                                fCnt + dCnt
                                             }
                                             GlassHubCard(
                                                 key = key,
@@ -460,6 +470,7 @@ class HomeActivity : BaseActivity() {
                                                 onClick = { startActivity(Intent(this@HomeActivity, CategoryActivity::class.java).putExtra("cat", key)) },
                                             )
                                         }
+                                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -584,6 +595,7 @@ class HomeActivity : BaseActivity() {
         val isMore = false
         val accentGrad = when (key) {
             "courses" -> listOf(Color(0xFFE53955), Color(0xFFA81D3A))
+            "live" -> listOf(Color(0xFFFF1744), Color(0xFFD50000))
             "tests" -> listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))
             "syllabus" -> listOf(Color(0xFF10B981), Color(0xFF047857))
             "notice" -> listOf(Color(0xFFF59E0B), Color(0xFFD97706))
@@ -602,6 +614,7 @@ class HomeActivity : BaseActivity() {
         )
         val iconRes = when (key) {
             "courses" -> R.drawable.m_play
+            "live" -> R.drawable.m_play
             "tests" -> R.drawable.m_shield_account_outline
             "syllabus" -> R.drawable.m_book_open_variant_outline
             "notice" -> R.drawable.m_information_outline

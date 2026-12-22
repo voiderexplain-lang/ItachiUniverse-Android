@@ -174,7 +174,7 @@ class AdminContentActivity : BaseActivity() {
         val lvl = path.size
         val curObj = current(data, path, lvl)
         val caption = if (lvl == 0) "Admin" else "Back"
-        val catNames = mapOf("courses" to "Courses", "tests" to "Tests", "syllabus" to "Syllabus", "notice" to "Notice", "study_material" to "Study Material", "pyq" to "PYQ Bank")
+        val catNames = mapOf("courses" to "Courses", "live" to "Live", "tests" to "Tests", "syllabus" to "Syllabus", "notice" to "Notice", "study_material" to "Study Material", "pyq" to "PYQ Bank")
         val title = when {
             lvl > 0 -> curObj?.let { titleOf(it) } ?: "Content"
             selectedCat != null -> catNames[selectedCat] ?: "Content"
@@ -255,6 +255,7 @@ class AdminContentActivity : BaseActivity() {
                         if (lvl == 0 && selectedCat == null) {
                             val catOrder = listOf(
                                 "courses" to "Courses",
+                                "live" to "Live",
                                 "tests" to "Tests",
                                 "syllabus" to "Syllabus",
                                 "notice" to "Notice",
@@ -419,7 +420,7 @@ class AdminContentActivity : BaseActivity() {
                         )
                         if (st.lvl == 0) {
                             Text("Home Category", color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            val cats = listOf("courses" to "Courses", "tests" to "Tests", "syllabus" to "Syllabus", "notice" to "Notice", "study_material" to "Material", "pyq" to "PYQ Bank")
+                            val cats = listOf("courses" to "Courses", "live" to "Live", "tests" to "Tests", "syllabus" to "Syllabus", "notice" to "Notice", "study_material" to "Material", "pyq" to "PYQ Bank")
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 cats.chunked(3).forEach { row ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -85,6 +85,7 @@ class CategoryActivity : BaseActivity() {
         val catKey = (intent.getStringExtra("cat") ?: "courses").lowercase()
         val catTitle = when (catKey) {
             "courses" -> "Courses"
+            "live" -> "Live"
             "tests" -> "Tests"
             "syllabus" -> "Syllabus"
             "notice" -> "Notice"
