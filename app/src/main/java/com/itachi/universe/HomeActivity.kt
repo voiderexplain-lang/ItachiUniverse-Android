@@ -115,6 +115,12 @@ class HomeActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         RemoteConfig.refreshAsync(this, false) { applyScreenshotPolicy() }
+        if (Catalog.dirty) {
+            Catalog.dirty = false
+            Catalog.load { refresh() }
+        } else {
+            refresh()
+        }
     }
 
     private fun loadAnnouncement() {

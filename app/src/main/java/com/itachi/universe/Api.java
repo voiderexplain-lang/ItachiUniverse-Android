@@ -565,23 +565,25 @@ public final class Api {
         addItem(kind, name, parentId, thumb, category, null);
     }
 
-    public static void addItemVis(String kind, String name, Integer parentId, String thumb, String category, String visibility) throws ApiException {
+    public static JsonObject addItemVis(String kind, String name, Integer parentId, String thumb, String category, String visibility) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
         body.addProperty("parent_id", parentId);
         if (category != null && !category.isEmpty()) body.addProperty("category", category);
         if (visibility != null && !visibility.isEmpty()) body.addProperty("visibility", visibility);
-        call("POST", "/admin/" + kind, body);
+        JsonElement el = call("POST", "/admin/" + kind, body);
+        return (el != null && el.isJsonObject()) ? el.getAsJsonObject() : new JsonObject();
     }
 
-    public static void renameItemVis(String kind, int id, String name, String thumb, String category, String visibility) throws ApiException {
+    public static JsonObject renameItemVis(String kind, int id, String name, String thumb, String category, String visibility) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
         if (category != null && !category.isEmpty()) body.addProperty("category", category);
         if (visibility != null && !visibility.isEmpty()) body.addProperty("visibility", visibility);
-        call("PATCH", "/admin/" + kind + "/" + id, body);
+        JsonElement el = call("PATCH", "/admin/" + kind + "/" + id, body);
+        return (el != null && el.isJsonObject()) ? el.getAsJsonObject() : new JsonObject();
     }
 
     public static void addItem(String kind, String name, Integer parentId, String thumb, String category, Boolean hidden) throws ApiException {
@@ -834,6 +836,7 @@ public final class Api {
 
         Request.Builder rb = new Request.Builder().url(baseUrl + path);
         if (token != null) rb.header("Authorization", "Bearer " + token);
+        if (adminToken != null && !adminToken.isEmpty()) rb.header("X-Admin-Token", adminToken);
         if (path.startsWith("/study") && appCtx != null) rb.header("X-Device-Id", DeviceId.get(appCtx));
         String payload = body == null ? "{}" : body.toString();
         switch (method) {

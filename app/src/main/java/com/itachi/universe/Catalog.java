@@ -10,6 +10,7 @@ public final class Catalog {
     public static List<Models.Batch> batches = new ArrayList<>();
     public static boolean loading = false;
     public static String error = null;
+    public static volatile boolean dirty = false;
 
     public interface Listener { void onChanged(); }
 

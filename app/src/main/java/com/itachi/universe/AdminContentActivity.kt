@@ -148,7 +148,12 @@ class AdminContentActivity : BaseActivity() {
 
     private fun change(job: Api.Job<Any?>, done: String) {
         run(job, object : Api.Callback<Any?> {
-            override fun onSuccess(r: Any?) { toast(done); load() }
+            override fun onSuccess(r: Any?) {
+                Catalog.dirty = true
+                Catalog.load(null)
+                toast(done)
+                load()
+            }
             override fun onError(e: Api.ApiException) {
                 if (e.unauthorized) toLogin() else toast(e.message ?: "Action failed.")
             }
@@ -421,11 +426,36 @@ class AdminContentActivity : BaseActivity() {
                             val th = thumb.trim()
                             if (n.isEmpty()) return@Button
                             folderDialog = null
+                            val visOut = when { hideEverywhere -> "hidden"; privateAdmin -> "admin"; else -> "public" }
                             if (st.editId == null) {
                                 val parentId: Int? = if (st.lvl == 0) null else path[st.lvl - 1]
-                                val visOut = when { hideEverywhere -> "hidden"; privateAdmin -> "admin"; else -> "public" }; change(Api.Job { Api.addItemVis(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null); null }, "Added.")
+                                change(Api.Job { Api.addItemVis(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null); null }, "Added.")
                             } else {
-                                val visOut = when { hideEverywhere -> "hidden"; privateAdmin -> "admin"; else -> "public" }; change(Api.Job { Api.renameItemVis(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null); null }, "Saved.")
+                                run(Api.Job<JsonObject> { Api.renameItemVis(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null) }, object : Api.Callback<JsonObject> {
+                                    override fun onSuccess(res: JsonObject) {
+                                        Catalog.dirty = true
+                                        Catalog.load(null)
+                                        if (st.lvl == 0) {
+                                            val savedVis = Models.str(res, "visibility")
+                                            if (savedVis.isEmpty() || !savedVis.equals(visOut, true)) {
+                                                toast("Server update pending — push backend fix & wait 2 min.")
+                                            } else {
+                                                val lbl = when (savedVis.lowercase()) {
+                                                    "hidden" -> "Hidden Everywhere"
+                                                    "admin" -> "Private (Admin Only)"
+                                                    else -> "Public"
+                                                }
+                                                toast("Saved: $lbl")
+                                            }
+                                        } else {
+                                            toast("Saved.")
+                                        }
+                                        load()
+                                    }
+                                    override fun onError(e: Api.ApiException) {
+                                        if (e.unauthorized) toLogin() else toast(e.message ?: "Action failed.")
+                                    }
+                                })
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
