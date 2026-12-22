@@ -20,12 +20,16 @@ public final class Models {
         public int duration;   // seconds, 0 = not known yet
         public String thumbV = "";   // changes when the admin sets another thumbnail link; empty = none
         public List<String> qualities = new ArrayList<>();
+        public int sortOrder = 0;
+        public boolean isNew = false;
     }
 
     public static class UnitItem {
         public String name;
         public int id;
         public String thumbV = "";
+        public int sortOrder = 0;
+        public boolean isNew = false;
         public List<Lecture> lectures = new ArrayList<>();
 
         public int videos() { int n = 0; for (Lecture l : lectures) if (l.hasVideo) n++; return n; }
@@ -37,6 +41,8 @@ public final class Models {
         public String name;
         public int id;
         public String thumbV = "";
+        public int sortOrder = 0;
+        public boolean isNew = false;
         public int tint;
         public List<UnitItem> units = new ArrayList<>();
         /** Lectures added straight into the subject, outside any unit. */
@@ -51,7 +57,10 @@ public final class Models {
         public String category = "courses";
         public boolean hidden = false;
         public String visibility = "public";
+        public int sortOrder = 0;
+        public boolean isNew = false;
         public String thumbV = "";
+        public boolean isDirectRoot() { return name != null && name.startsWith("__direct__"); }
         public int tint;
         public List<Subject> subjects = new ArrayList<>();
         /** Lectures added straight into the batch, outside any subject. */
@@ -216,6 +225,8 @@ public final class Models {
             lec.free = bool(l, "free");
             lec.duration = num(l, "duration");
             lec.thumbV = str(l, "thumb_v");
+            lec.sortOrder = num(l, "sort_order");
+            lec.isNew = bool(l, "is_new");
             if (l.has("qualities") && l.get("qualities").isJsonArray()) {
                 for (JsonElement qe : l.getAsJsonArray("qualities")) {
                     if (qe != null && !qe.isJsonNull()) lec.qualities.add(qe.getAsString());
@@ -238,6 +249,8 @@ public final class Models {
             batch.visibility = (vis == null || vis.isEmpty()) ? (bool(b, "hidden") ? "admin" : "public") : vis.toLowerCase();
             batch.hidden = !"public".equals(batch.visibility);
             batch.thumbV = str(b, "thumb_v");
+            batch.sortOrder = num(b, "sort_order");
+            batch.isNew = bool(b, "is_new");
             batch.tint = TINTS[bi % 4];
             batch.direct.name = "Videos";
             readLectures(b, batch.direct);
@@ -248,6 +261,8 @@ public final class Models {
                 subject.name = str(s, "name");
                 subject.id = num(s, "id");
                 subject.thumbV = str(s, "thumb_v");
+                subject.sortOrder = num(s, "sort_order");
+                subject.isNew = bool(s, "is_new");
                 subject.tint = TINTS[si % 4];
                 subject.direct.name = "Videos";
                 readLectures(s, subject.direct);
@@ -257,6 +272,8 @@ public final class Models {
                     unit.name = str(u, "name");
                     unit.id = num(u, "id");
                     unit.thumbV = str(u, "thumb_v");
+                    unit.sortOrder = num(u, "sort_order");
+                    unit.isNew = bool(u, "is_new");
                     readLectures(u, unit);
                     subject.units.add(unit);
                 }

@@ -566,22 +566,34 @@ public final class Api {
     }
 
     public static JsonObject addItemVis(String kind, String name, Integer parentId, String thumb, String category, String visibility) throws ApiException {
+        return addItemVis(kind, name, parentId, thumb, category, visibility, null, null);
+    }
+
+    public static JsonObject addItemVis(String kind, String name, Integer parentId, String thumb, String category, String visibility, Integer sortOrder, Boolean isNew) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
         body.addProperty("parent_id", parentId);
         if (category != null && !category.isEmpty()) body.addProperty("category", category);
         if (visibility != null && !visibility.isEmpty()) body.addProperty("visibility", visibility);
+        if (sortOrder != null) body.addProperty("sort_order", sortOrder);
+        if (isNew != null) body.addProperty("is_new", isNew);
         JsonElement el = call("POST", "/admin/" + kind, body);
         return (el != null && el.isJsonObject()) ? el.getAsJsonObject() : new JsonObject();
     }
 
     public static JsonObject renameItemVis(String kind, int id, String name, String thumb, String category, String visibility) throws ApiException {
+        return renameItemVis(kind, id, name, thumb, category, visibility, null, null);
+    }
+
+    public static JsonObject renameItemVis(String kind, int id, String name, String thumb, String category, String visibility, Integer sortOrder, Boolean isNew) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
         if (category != null && !category.isEmpty()) body.addProperty("category", category);
         if (visibility != null && !visibility.isEmpty()) body.addProperty("visibility", visibility);
+        if (sortOrder != null) body.addProperty("sort_order", sortOrder);
+        if (isNew != null) body.addProperty("is_new", isNew);
         JsonElement el = call("PATCH", "/admin/" + kind + "/" + id, body);
         return (el != null && el.isJsonObject()) ? el.getAsJsonObject() : new JsonObject();
     }
@@ -625,7 +637,12 @@ public final class Api {
     }
 
     public static void saveLecture(Integer id, String folderKind, Integer folderId, String title, String video, String pdf, boolean free, String thumb,
-                                   java.util.Map<String, String> qualityUrls)
+                                   java.util.Map<String, String> qualityUrls) throws ApiException {
+        saveLecture(id, folderKind, folderId, title, video, pdf, free, thumb, qualityUrls, null, null, null);
+    }
+
+    public static void saveLecture(Integer id, String folderKind, Integer folderId, String title, String video, String pdf, boolean free, String thumb,
+                                   java.util.Map<String, String> qualityUrls, String directCategory, Integer sortOrder, Boolean isNew)
             throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("title", title);
@@ -642,7 +659,15 @@ public final class Api {
             }
             body.add("quality_urls", qObj);
         }
-        if (id == null && folderKind != null) body.addProperty(folderKind + "_id", folderId);
+        if (id == null) {
+            if (directCategory != null && !directCategory.isEmpty() && folderId == null) {
+                body.addProperty("direct_category", directCategory);
+            } else if (folderKind != null && folderId != null) {
+                body.addProperty(folderKind + "_id", folderId);
+            }
+        }
+        if (sortOrder != null) body.addProperty("sort_order", sortOrder);
+        if (isNew != null) body.addProperty("is_new", isNew);
         if (id == null) call("POST", "/admin/lectures", body);
         else call("PUT", "/admin/lectures/" + id, body);
     }

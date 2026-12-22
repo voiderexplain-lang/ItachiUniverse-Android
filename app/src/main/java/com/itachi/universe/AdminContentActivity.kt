@@ -111,17 +111,23 @@ class AdminContentActivity : BaseActivity() {
     }
 
     private fun subtitle(m: JsonObject, lecture: Boolean, lvl: Int): String {
+        val pos = Models.num(m, "sort_order")
+        val isNew = Models.bool(m, "is_new")
+        val prefix = buildString {
+            if (isNew) append("NEW  ·  ")
+            if (pos > 0) append("#$pos  ·  ")
+        }
         if (lecture) {
             val parts = mutableListOf<String>()
             if (Models.bool(m, "free")) parts.add("FREE")
             if (Models.str(m, "video_url").isNotEmpty()) parts.add("Video")
             if (Models.str(m, "pdf_url").isNotEmpty()) parts.add("PDF")
-            return parts.joinToString("  \u00B7  ")
+            return prefix + parts.joinToString("  \u00B7  ")
         }
-        return when (lvl) {
-            0 -> (when (Models.str(m, "visibility")) { "hidden" -> "HIDDEN  ·  "; "admin" -> "PRIVATE  ·  "; else -> "" }) + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} videos"
-            1 -> "${m.getAsJsonArray("units").size()} units, ${lecturesIn(m)} lectures"
-            else -> "${lecturesIn(m)} lectures"
+        return prefix + when (lvl) {
+            0 -> (when (Models.str(m, "visibility")) { "hidden" -> "HIDDEN  ·  "; "admin" -> "PRIVATE  ·  "; else -> "" }) + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} files"
+            1 -> "${m.getAsJsonArray("units").size()} units, ${lecturesIn(m)} files"
+            else -> "${lecturesIn(m)} files"
         }
     }
 
@@ -160,7 +166,7 @@ class AdminContentActivity : BaseActivity() {
         })
     }
 
-    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val initialVis: String, val editId: Int?, val lvl: Int)
+    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val initialVis: String, val editId: Int?, val lvl: Int, val initialOrder: Int = 0, val initialNew: Boolean = false)
 
     @Composable
     private fun Root(glassOn: Boolean) {
@@ -192,10 +198,25 @@ class AdminContentActivity : BaseActivity() {
         val rawFolderItems = remember(data, path) { folders(data, path) }
         val folderItems = remember(rawFolderItems, lvl, selectedCat) {
             if (lvl == 0 && selectedCat != null) {
-                rawFolderItems.filter { Models.str(it, "category").ifEmpty { "courses" }.equals(selectedCat, ignoreCase = true) }
+                rawFolderItems.filter {
+                    !Models.str(it, "name").startsWith("__direct__") &&
+                        Models.str(it, "category").ifEmpty { "courses" }.equals(selectedCat, ignoreCase = true)
+                }
+            } else if (lvl == 0) {
+                rawFolderItems.filter { !Models.str(it, "name").startsWith("__direct__") }
             } else rawFolderItems
         }
-        val lectureItems = remember(data, path) { lecturesHere(data, path) }
+        val lectureItems = remember(data, path, selectedCat) {
+            if (lvl == 0 && selectedCat != null) {
+                val rootName = "__direct__${selectedCat}"
+                val directBatch = rawFolderItems.firstOrNull { Models.str(it, "name").equals(rootName, ignoreCase = true) }
+                if (directBatch != null && directBatch.has("lectures") && directBatch.get("lectures").isJsonArray) {
+                    directBatch.getAsJsonArray("lectures").map { it.asJsonObject }
+                } else emptyList()
+            } else {
+                lecturesHere(data, path)
+            }
+        }
 
         Box(Modifier.fillMaxSize()) {
             ScreenScaffold(glassOn, caption, title, { goUp() }) { pad ->
@@ -241,7 +262,7 @@ class AdminContentActivity : BaseActivity() {
                                 "pyq" to "PYQ Bank",
                             )
                             items(catOrder, key = { "cat_${it.first}" }) { (ck, cl) ->
-                                val cnt = rawFolderItems.count { Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
+                                val cnt = rawFolderItems.count { !Models.str(it, "name").startsWith("__direct__") && Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
                                 val shape = RoundedCornerShape(22.dp)
                                 Row(
                                     Modifier.fillMaxWidth().cardSurface(shape)
@@ -274,6 +295,7 @@ class AdminContentActivity : BaseActivity() {
                                 onEdit = {
                                     folderDialog = FolderDialogState(
                                         "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.str(m, "visibility").ifEmpty { if (Models.bool(m, "hidden")) "hidden" else "public" }, Models.num(m, "id"), lvl,
+                                        Models.num(m, "sort_order"), Models.bool(m, "is_new"),
                                     )
                                 },
                                 onDelete = { deleteDialog = m to false },
@@ -296,8 +318,8 @@ class AdminContentActivity : BaseActivity() {
 
             ExtendedFloatingActionButton(
                 onClick = {
-                    if (lvl > 0) showAddChoice = true
-                    else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", selectedCat ?: "courses", "public", null, lvl)
+                    if (lvl > 0 || selectedCat != null) showAddChoice = true
+                    else folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", "courses", "public", null, lvl)
                 },
                 containerColor = cs.primary,
                 contentColor = cs.onPrimary,
@@ -311,27 +333,45 @@ class AdminContentActivity : BaseActivity() {
             }
         }
 
-        if (showAddChoice && lvl > 0) {
+        if (showAddChoice && (lvl > 0 || selectedCat != null)) {
             AlertDialog(
                 onDismissRequest = { showAddChoice = false },
-                title = { Text("Add to this ${WORDS[lvl - 1]}", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+                title = { Text(if (lvl == 0) "Add to ${catNames[selectedCat] ?: "Category"}" else "Add to this ${WORDS[lvl - 1]}", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (lvl < 3) {
-                            ChoiceCard("New ${WORDS[lvl]}", "Create a folder inside this ${WORDS[lvl - 1]}", icon = R.drawable.m_folder_outline) {
+                            ChoiceCard(
+                                if (lvl == 0) "New Folder" else "New ${WORDS[lvl]}",
+                                if (lvl == 0) "Create a folder inside ${catNames[selectedCat] ?: "this card"}" else "Create a folder inside this ${WORDS[lvl - 1]}",
+                                icon = R.drawable.m_folder_outline,
+                            ) {
                                 showAddChoice = false
                                 folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", selectedCat ?: "courses", "public", null, lvl)
                             }
                         }
-                        ChoiceCard("New lecture here", "Add a video or PDF directly inside", icon = R.drawable.m_play) {
+                        ChoiceCard(
+                            if (lvl == 0) "Add Direct File (PDF / Video)" else "New lecture here",
+                            if (lvl == 0) "Publish a PDF or Video directly here (no folder needed)" else "Add a video or PDF directly inside",
+                            icon = R.drawable.m_play,
+                        ) {
                             showAddChoice = false
                             lectureDialog = true to null
                         }
-                        ChoiceCard("Import from TG Topic", "Bulk-add & auto-sync videos from a Telegram topic", icon = R.drawable.m_play) {
+                        if (lvl == 0 && selectedCat == "tests") {
+                            ChoiceCard(
+                                "Add Direct Objective Test (.txt)",
+                                "Upload MCQ test directly into the Home Tests card",
+                                icon = R.drawable.m_book_open_variant_outline,
+                            ) {
+                                showAddChoice = false
+                                startActivity(Intent(this@AdminContentActivity, AdminStudyActivity::class.java).putExtra("direct_mode", true))
+                            }
+                        }
+                        if (lvl > 0) ChoiceCard("Import from TG Topic", "Bulk-add & auto-sync videos from a Telegram topic", icon = R.drawable.m_play) {
                             showAddChoice = false
                             showTgTopicDialog = true
                         }
-                        ChoiceCard("Manual TG Sync", "Manually sync linked Telegram topics on demand", icon = R.drawable.m_folder_outline) {
+                        if (lvl > 0) ChoiceCard("Manual TG Sync", "Manually sync linked Telegram topics on demand", icon = R.drawable.m_folder_outline) {
                             showAddChoice = false
                             showManageSync = true
                             syncBusy = true
@@ -359,6 +399,8 @@ class AdminContentActivity : BaseActivity() {
             var category by remember(st) { mutableStateOf(st.initialCat.ifEmpty { "courses" }) }
             var privateAdmin by remember(st) { mutableStateOf(st.initialVis == "admin") }
             var hideEverywhere by remember(st) { mutableStateOf(st.initialVis == "hidden") }
+            var orderTxt by remember(st) { mutableStateOf(if (st.initialOrder > 0) st.initialOrder.toString() else "") }
+            var isNew by remember(st) { mutableStateOf(st.initialNew) }
             AlertDialog(
                 onDismissRequest = { folderDialog = null },
                 title = { Text(st.title, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
@@ -412,6 +454,19 @@ class AdminContentActivity : BaseActivity() {
                                 Switch(checked = hideEverywhere, onCheckedChange = { hideEverywhere = it; if (it) privateAdmin = false })
                             }
                         }
+                        OutlinedTextField(
+                            value = orderTxt, onValueChange = { orderTxt = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Position (1 = top, blank = newest first)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Show NEW Tag", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Highlights this item with a NEW badge", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                            }
+                            Switch(checked = isNew, onCheckedChange = { isNew = it })
+                        }
                         Text(
                             "Image link, Google Drive link (shared with anyone) or a public Telegram post link.",
                             color = cs.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp,
@@ -429,9 +484,9 @@ class AdminContentActivity : BaseActivity() {
                             val visOut = when { hideEverywhere -> "hidden"; privateAdmin -> "admin"; else -> "public" }
                             if (st.editId == null) {
                                 val parentId: Int? = if (st.lvl == 0) null else path[st.lvl - 1]
-                                change(Api.Job { Api.addItemVis(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null); null }, "Added.")
+                                change(Api.Job { Api.addItemVis(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null, orderTxt.toIntOrNull() ?: 0, isNew); null }, "Added.")
                             } else {
-                                run(Api.Job<JsonObject> { Api.renameItemVis(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null) }, object : Api.Callback<JsonObject> {
+                                run(Api.Job<JsonObject> { Api.renameItemVis(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null, orderTxt.toIntOrNull() ?: 0, isNew) }, object : Api.Callback<JsonObject> {
                                     override fun onSuccess(res: JsonObject) {
                                         Catalog.dirty = true
                                         Catalog.load(null)
@@ -471,9 +526,10 @@ class AdminContentActivity : BaseActivity() {
                 lvl = lvl,
                 folderId = if (lvl == 0) null else path[lvl - 1],
                 onDismiss = { lectureDialog = false to null },
-                onSave = { id, folderKind, folderId, t, v, p, free, th, qMap ->
+                onSave = { id, folderKind, folderId, t, v, p, free, th, qMap, ord, isNewFlag ->
                     lectureDialog = false to null
-                    change(Api.Job { Api.saveLecture(id, folderKind, folderId, t, v, p, free, th, qMap); null }, "Saved.")
+                    val dCat = if (lvl == 0) (selectedCat ?: "courses") else null
+                    change(Api.Job { Api.saveLecture(id, folderKind, folderId, t, v, p, free, th, qMap, dCat, ord, isNewFlag); null }, "Saved.")
                 },
             )
         }
@@ -835,7 +891,7 @@ class AdminContentActivity : BaseActivity() {
         lvl: Int,
         folderId: Int?,
         onDismiss: () -> Unit,
-        onSave: (Int?, String, Int?, String, String, String, Boolean, String, Map<String, String>) -> Unit,
+        onSave: (Int?, String, Int?, String, String, String, Boolean, String, Map<String, String>, Int, Boolean) -> Unit,
     ) {
         val cs = MaterialTheme.colorScheme
         var title by remember(lecture) { mutableStateOf(lecture?.let { Models.str(it, "title") } ?: "") }
@@ -843,6 +899,8 @@ class AdminContentActivity : BaseActivity() {
         var pdf by remember(lecture) { mutableStateOf(lecture?.let { Models.str(it, "pdf_url") } ?: "") }
         var thumb by remember(lecture) { mutableStateOf(lecture?.let { Models.str(it, "thumb_url") } ?: "") }
         var free by remember(lecture) { mutableStateOf(lecture?.let { Models.bool(it, "free") } ?: false) }
+        var orderTxt by remember(lecture) { mutableStateOf(lecture?.let { val o = Models.num(it, "sort_order"); if (o > 0) o.toString() else "" } ?: "") }
+        var isNew by remember(lecture) { mutableStateOf(lecture?.let { Models.bool(it, "is_new") } ?: false) }
         val initQ = remember(lecture) {
             if (lecture != null && lecture.has("quality_urls") && lecture.get("quality_urls").isJsonObject) lecture.getAsJsonObject("quality_urls") else JsonObject()
         }
@@ -889,7 +947,17 @@ class AdminContentActivity : BaseActivity() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = orderTxt, onValueChange = { orderTxt = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Position (1 = top, blank = newest first)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show NEW Tag", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = isNew, onCheckedChange = { isNew = it })
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Free in Demo Mode", color = cs.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Switch(checked = free, onCheckedChange = { free = it })
                     }
@@ -907,7 +975,7 @@ class AdminContentActivity : BaseActivity() {
                         if (q720.isNotBlank()) qMap["720p"] = q720.trim()
                         if (q1080.isNotBlank()) qMap["1080p"] = q1080.trim()
                         if (q2k.isNotBlank()) qMap["2k"] = q2k.trim()
-                        onSave(id, folderKind, folderId, t, video.trim(), pdf.trim(), free, thumb.trim(), qMap)
+                        onSave(id, folderKind, folderId, t, video.trim(), pdf.trim(), free, thumb.trim(), qMap, orderTxt.toIntOrNull() ?: 0, isNew)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                 ) { Text("Save") }

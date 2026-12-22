@@ -110,10 +110,20 @@ class CategoryActivity : BaseActivity() {
                 val allowTg = RemoteConfig.categoryDownloadByTelegram(catKey)
                 val canDownload = allowApp || allowTg
 
+                val studyData = if (catKey == "tests") rememberStudyFolderData(null, null, null) else StudyFolderData(loaded = true)
                 val allInCat = remember(Catalog.batches.size, catKey) {
                     Catalog.batches.mapIndexedNotNull { idx, b ->
-                        if (catKey == "all" || b.category.equals(catKey, ignoreCase = true)) idx to b else null
+                        if (!b.isDirectRoot() && (catKey == "all" || b.category.equals(catKey, ignoreCase = true))) idx to b else null
                     }
+                }
+                val directLectures = remember(Catalog.batches.size, catKey) {
+                    val out = ArrayList<Models.Lecture>()
+                    for (b in Catalog.batches) {
+                        if (b.isDirectRoot() && (catKey == "all" || b.category.equals(catKey, ignoreCase = true))) {
+                            out.addAll(b.direct.lectures)
+                        }
+                    }
+                    out
                 }
                 val q = query.trim().lowercase()
                 val filtered = remember(allInCat, q) {
@@ -127,6 +137,12 @@ class CategoryActivity : BaseActivity() {
                             } ||
                             b.direct.lectures.any { it.title.lowercase().contains(q) }
                     }
+                }
+                val filteredDirect = remember(directLectures, q) {
+                    if (q.isEmpty()) directLectures else directLectures.filter { it.title.lowercase().contains(q) }
+                }
+                val filteredTests = remember(studyData.tests, q) {
+                    if (q.isEmpty()) studyData.tests else studyData.tests.filter { it.title.lowercase().contains(q) }
                 }
                 val isPoster = false
 
@@ -196,7 +212,7 @@ class CategoryActivity : BaseActivity() {
                             Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 110.dp),
                         ) {
-                            if (filtered.isEmpty()) {
+                            if (filtered.isEmpty() && filteredDirect.isEmpty() && filteredTests.isEmpty()) {
                                 item(key = "empty") {
                                     Column(
                                         Modifier.fillMaxWidth().padding(top = 36.dp)
@@ -245,13 +261,88 @@ class CategoryActivity : BaseActivity() {
                                     }
                                 }
                             } else {
+                                // 1. Direct Objective Tests (when inside Tests card)
+                                filteredTests.forEach { t ->
+                                    item(key = "dt_${t.id}") {
+                                        Box(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                                            StudyTestCard(item = t, caption = catTitle)
+                                        }
+                                    }
+                                }
+                                // 2. Direct Files (PDF / Video published directly inside this card)
+                                filteredDirect.forEach { lec ->
+                                    item(key = "dl_${lec.id}") {
+                                        val shape = RoundedCornerShape(22.dp)
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                                                .cardSurface(shape).clip(shape)
+                                                .clickable {
+                                                    if (lec.hasVideo) {
+                                                        val i = Intent(this@CategoryActivity, PlayerActivity::class.java)
+                                                        i.putExtra("id", lec.id)
+                                                        i.putExtra("title", lec.title)
+                                                        i.putExtra("subtitle", catTitle)
+                                                        i.putExtra("pdf", lec.hasPdf)
+                                                        startActivity(i)
+                                                    } else if (lec.hasPdf) {
+                                                        val i = Intent(this@CategoryActivity, PdfActivity::class.java)
+                                                        i.putExtra("id", lec.id)
+                                                        i.putExtra("title", lec.title)
+                                                        i.putExtra("subtitle", catTitle)
+                                                        startActivity(i)
+                                                    }
+                                                }
+                                                .padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Box(
+                                                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                                                    .background(cs.primary.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                MIcon(if (lec.hasVideo) R.drawable.m_play else R.drawable.m_book_open_variant_outline, cs.primary, 22.dp)
+                                            }
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(lec.title, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                                    if (lec.isNew) {
+                                                        Text(
+                                                            "NEW",
+                                                            color = Color.White,
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFEF4444)).padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                }
+                                                val meta = listOfNotNull(
+                                                    if (lec.hasVideo) "Video" else null,
+                                                    if (lec.hasPdf) "PDF" else null,
+                                                    if (lec.free) "FREE" else null,
+                                                ).joinToString("  ·  ")
+                                                if (meta.isNotEmpty()) {
+                                                    Text(meta, color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                                }
+                                            }
+                                            Text("›", color = cs.onSurfaceVariant, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                // 3. Folders inside this category
                                 filtered.forEach { (idx, b) ->
                                     item(key = "cf_${b.id}") {
                                         val sel = selectedBatchIds.contains(b.id)
+                                        val fPills = buildList {
+                                            if (b.isNew) add("NEW")
+                                            if ("admin".equals(b.visibility, true)) add("PRIVATE")
+                                            add("${b.subjects.size} folders")
+                                            add("${b.lectures()} files")
+                                        }
                                         Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                                             FolderCard(
                                                 title = b.name,
-                                                pills = if ("admin".equals(b.visibility, true)) listOf("PRIVATE", "${b.subjects.size} folders", "${b.lectures()} videos") else listOf("${b.subjects.size} folders", "${b.lectures()} videos"),
+                                                pills = fPills,
                                                 kind = "batch", id = b.id, thumbV = b.thumbV,
                                                 tint = Color(b.tint or 0xFF000000.toInt()),
                                                 icon = if (catKey == "ebooks") R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,

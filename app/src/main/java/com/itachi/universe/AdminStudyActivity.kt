@@ -132,8 +132,9 @@ class AdminStudyActivity : BaseActivity() {
             Triple(tArr, vArr, aiCfg)
         }, object : Api.Callback<Triple<com.google.gson.JsonArray, com.google.gson.JsonArray, com.google.gson.JsonObject>> {
             override fun onSuccess(r: Triple<com.google.gson.JsonArray, com.google.gson.JsonArray, com.google.gson.JsonObject>) {
-                batches = ArrayList(Catalog.batches)
-                if (selBatchIdx < 0 && batches.isNotEmpty()) selBatchIdx = 0
+                batches = Catalog.batches.filter { !it.isDirectRoot() }
+                val directMode = intent.getBooleanExtra("direct_mode", false)
+                if (!directMode && selBatchIdx < 0 && batches.isNotEmpty()) selBatchIdx = -1
                 tests = parseAdminRows(r.first)
                 vvis = parseAdminRows(r.second)
                 val cfg = r.third
@@ -234,10 +235,6 @@ class AdminStudyActivity : BaseActivity() {
             return
         }
         val (bId, sId, uId) = selectedIds()
-        if (bId == null) {
-            toast("Koi Batch select karo.")
-            return
-        }
         busy = true
         run(
             Api.Job {
@@ -493,21 +490,22 @@ class AdminStudyActivity : BaseActivity() {
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // Batch Picker
-            Text("1. Batch chunein:", color = cs.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-            if (batches.isEmpty()) {
-                Text("Koi batch nahi mila. Pehle Lectures me batch banao.", color = cs.error, fontSize = 12.sp)
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    batches.forEachIndexed { idx, b ->
-                        FolderChip(b.name, selBatchIdx == idx) {
-                            selBatchIdx = idx
-                            selSubjectIdx = -1
-                            selUnitIdx = -1
-                        }
+            // Batch Picker (or Direct in Tests Card)
+            Text("1. Kahan add karna hai:", color = cs.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FolderChip("Direct in Tests Card", selBatchIdx == -1) {
+                    selBatchIdx = -1
+                    selSubjectIdx = -1
+                    selUnitIdx = -1
+                }
+                batches.forEachIndexed { idx, b ->
+                    FolderChip(b.name, selBatchIdx == idx) {
+                        selBatchIdx = idx
+                        selSubjectIdx = -1
+                        selUnitIdx = -1
                     }
                 }
             }
