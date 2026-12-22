@@ -1568,11 +1568,20 @@ public class PlayerActivity extends BaseActivity {
 
     /** The fullscreen button: turn the screen the way asked, then hand control back to the phone's
      *  auto-rotate as soon as the phone is actually held that way. */
+    private boolean isPortraitVideo() {
+        return videoHeight > 0 && videoWidth > 0 && videoHeight > videoWidth;
+    }
+
     private void setFullscreen(boolean full) {
         fullscreen = full;
-        forcedLandscape = full ? 1 : 0;
-        setRequestedOrientation(full ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        if (full && isPortraitVideo()) {
+            forcedLandscape = 0;
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        } else {
+            forcedLandscape = full ? 1 : 0;
+            setRequestedOrientation(full ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
         applyLayout();
     }
 
@@ -1609,7 +1618,11 @@ public class PlayerActivity extends BaseActivity {
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        fullscreen = landscape();   // whichever way the phone ended up decides the layout
+        if (!isPortraitVideo()) {
+            fullscreen = landscape();   // landscape videos follow rotation
+        } else if (landscape()) {
+            fullscreen = true;          // rotated portrait video stays fullscreen
+        }
         applyLayout();  // phone rotated or window resized: refit everything
     }
 
