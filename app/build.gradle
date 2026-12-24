@@ -21,7 +21,7 @@ android {
         // GitHub sets this in Actions (owner/name). Empty on local builds, which turns updates off.
         buildConfigField "String", "UPDATE_REPO", "\"${System.getenv('GITHUB_REPOSITORY') ?: System.getenv('CI_PROJECT_PATH') ?: ''}\""
         buildConfigField "String", "GITLAB_BASE_URL", "\"${System.getenv('CI_SERVER_URL') ?: ''}\""
-        buildConfigField "String", "DEFAULT_BASE_URL", "\"https://itachi-backend.onrender.com\""
+        buildConfigField "String", "DEFAULT_BASE_URL", "\"https://pankaj780-itachi-tg-stream.hf.space\""
     }
 
     // Fixed signing key (the Android ID / Device ID depends on it).

@@ -78,6 +78,10 @@ public final class Api {
             prefs = ctx.getSharedPreferences("secure_fallback", Context.MODE_PRIVATE);
         }
         baseUrl = prefs.getString("base_url", DEFAULT_BASE_URL);
+        if (baseUrl == null || baseUrl.contains("itachi-backend.onrender.com")) {
+            baseUrl = DEFAULT_BASE_URL;
+            prefs.edit().putString("base_url", baseUrl).apply();
+        }
         adminToken = prefs.getString("admin_token", null);
         premiumToken = prefs.getString("premium_token", null);
     }
