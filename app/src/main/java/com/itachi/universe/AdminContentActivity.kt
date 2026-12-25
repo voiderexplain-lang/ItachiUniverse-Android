@@ -987,7 +987,7 @@ class AdminContentActivity : BaseActivity() {
                         if (q720.isNotBlank()) qMap["720p"] = q720.trim()
                         if (q1080.isNotBlank()) qMap["1080p"] = q1080.trim()
                         if (q2k.isNotBlank()) qMap["2k"] = q2k.trim()
-                        onSave(id, folderKind, folderId, t, video.trim(), pdf.trim(), free, thumb.trim(), qMap, orderTxt.toIntOrNull() ?: 0, isNew, if (st.lvl == 0) (priceTxt.toIntOrNull() ?: 0) else null)
+                        onSave(id, folderKind, folderId, t, video.trim(), pdf.trim(), free, thumb.trim(), qMap, orderTxt.toIntOrNull() ?: 0, isNew)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                 ) { Text("Save") }
