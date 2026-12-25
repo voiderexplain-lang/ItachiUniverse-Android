@@ -20,7 +20,6 @@ public final class Models {
         public int duration;   // seconds, 0 = not known yet
         public String thumbV = "";   // changes when the admin sets another thumbnail link; empty = none
         public List<String> qualities = new ArrayList<>();
-        public int price = 0;
         public int sortOrder = 0;
         public boolean isNew = false;
     }
@@ -58,6 +57,7 @@ public final class Models {
         public String category = "courses";
         public boolean hidden = false;
         public String visibility = "public";
+        public int price = 0;
         public int sortOrder = 0;
         public boolean isNew = false;
         public String thumbV = "";
