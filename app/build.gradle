@@ -11,12 +11,12 @@ android {
         // Same id as the old Flutter app, so this APK installs over it.
         applicationId "com.itachi.itachi_universe"
         minSdk 24
-        targetSdk 34
+        targetSdk 35
         ndk {
             abiFilters "arm64-v8a", "armeabi-v7a"
         }
         def run = System.getenv("RUN_NUMBER") ?: (System.getenv("CI_PIPELINE_IID") ? (150 + System.getenv("CI_PIPELINE_IID").toInteger()).toString() : "1")
-        versionCode 1000 + run.toInteger()  // above the old Flutter builds, so it installs over them
+        versionCode 2000 + run.toInteger()  // above the old Flutter builds, so it installs over them
         versionName "1.0.${run}"
         // GitHub sets this in Actions (owner/name). Empty on local builds, which turns updates off.
         buildConfigField "String", "UPDATE_REPO", "\"${System.getenv('GITHUB_REPOSITORY') ?: System.getenv('CI_PROJECT_PATH') ?: ''}\""
@@ -37,10 +37,11 @@ android {
             if (ks.exists() && System.getenv("RELEASE_STORE_PASS")) {
                 storeFile ks
                 storePassword System.getenv("RELEASE_STORE_PASS")
-                keyAlias "itachi_key"
+                keyAlias System.getenv("RELEASE_KEY_ALIAS") ?: "itachi_key"
                 keyPassword System.getenv("RELEASE_KEY_PASS") ?: System.getenv("RELEASE_STORE_PASS")
                 enableV1Signing true
                 enableV2Signing true
+                enableV3Signing true
             } else {
                 storeFile file("debug.keystore")
                 storePassword "android"

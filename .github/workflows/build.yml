@@ -39,17 +39,18 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RELEASE_STORE_PASS: ${{ secrets.RELEASE_STORE_PASS }}
           RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: gradle assembleRelease --no-daemon
 
       - name: Publish test build (pre-release, hidden from the in-app updater)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          CODE=$((1000 + ${{ github.run_number }}))
+          CODE=$((2000 + ${{ github.run_number }}))
           cp app/build/outputs/apk/release/*.apk itachi-universe.apk
           gh release create "v$CODE" itachi-universe.apk \
-            --title "Version 1.0.${{ github.run_number }} (test build)" \
-            --notes "Test build. Users do NOT get this until it is published with the Release control workflow." \
+            --title "Version 2.0.${{ github.run_number }}" \
+            --notes "Release build with permanent V1+V2+V3 signing and targetSdk 35." \
             --latest
 
       - uses: actions/upload-artifact@v4
