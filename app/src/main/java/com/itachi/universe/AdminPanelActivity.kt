@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.itachi.universe.ui.*
 import kotlinx.coroutines.delay
@@ -34,6 +35,7 @@ import kotlinx.coroutines.delay
 class AdminPanelActivity : BaseActivity() {
     private var stats by mutableStateOf<Models.AdminStats?>(null)
     private var keys by mutableStateOf<List<Models.AdminKey>>(emptyList())
+    private var devices by mutableStateOf<List<JsonObject>>(emptyList())
     private var loading by mutableStateOf(true)
     private var error by mutableStateOf<String?>(null)
     private var query by mutableStateOf("")
@@ -63,14 +65,17 @@ class AdminPanelActivity : BaseActivity() {
         loading = true
         error = null
         val q = query.trim()
-        run(Api.Job<Pair<Models.AdminStats, List<Models.AdminKey>>> {
+        run(Api.Job<Triple<Models.AdminStats, List<Models.AdminKey>, List<JsonObject>>> {
             val s = Api.adminStats()
             val k = Api.adminKeys(q)
-            s to k
-        }, object : Api.Callback<Pair<Models.AdminStats, List<Models.AdminKey>>> {
-            override fun onSuccess(r: Pair<Models.AdminStats, List<Models.AdminKey>>) {
+            val dArr = try { Api.adminDevices() } catch (_: Exception) { JsonArray() }
+            val dList = dArr.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+            Triple(s, k, dList)
+        }, object : Api.Callback<Triple<Models.AdminStats, List<Models.AdminKey>, List<JsonObject>>> {
+            override fun onSuccess(r: Triple<Models.AdminStats, List<Models.AdminKey>, List<JsonObject>>) {
                 stats = r.first
                 keys = r.second
+                devices = r.third
                 loading = false
             }
             override fun onError(e: Api.ApiException) {
@@ -96,6 +101,7 @@ class AdminPanelActivity : BaseActivity() {
     private fun Root(glassOn: Boolean) {
         val cs = MaterialTheme.colorScheme
         var showCreate by remember { mutableStateOf(false) }
+        var approveTarget by remember { mutableStateOf<String?>(null) }
         var showNotice by remember { mutableStateOf(false) }
         var confirmClearUrls by remember { mutableStateOf(false) }
         var changeDeviceFor by remember { mutableStateOf<Models.AdminKey?>(null) }
@@ -185,6 +191,53 @@ class AdminPanelActivity : BaseActivity() {
                         }
                     }
 
+                    // 4. New / Seen Devices (1-Tap Approve with Batch Picker)
+                    if (devices.isNotEmpty()) {
+                        item(key = "dev_hdr") {
+                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Recent Devices (${devices.size})",
+                                    color = cs.onSurface,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFamily = DisplayFont,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        items(devices.take(15), key = { "dev_${Models.str(it, "device_id")}" }) { dev ->
+                            val did = Models.str(dev, "device_id")
+                            val mdl = Models.str(dev, "model").ifEmpty { "Android Device" }
+                            val nm = Models.str(dev, "name")
+                            val approved = Models.bool(dev, "approved")
+                            val shape = RoundedCornerShape(20.dp)
+                            Row(
+                                Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(did, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
+                                    Text(
+                                        if (nm.isNotEmpty()) "$nm • $mdl" else mdl,
+                                        color = cs.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Button(
+                                    onClick = { approveTarget = did },
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (approved) Color(0xFF10B981) else cs.primary,
+                                        contentColor = Color.White,
+                                    ),
+                                ) {
+                                    Text(if (approved) "Approved ✓" else "Approve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
                     // 5. Student Keys Section (inline + New Key button — zero overlap!)
                     item(key = "keys_hdr") {
                         Row(
@@ -244,10 +297,12 @@ class AdminPanelActivity : BaseActivity() {
             }
         }
 
-        if (showCreate) {
+        if (showCreate || approveTarget != null) {
+            val preDev = approveTarget ?: ""
             CreateKeyDialog(
-                onDismiss = { showCreate = false },
-                onCreated = { showCreate = false; toast("Key created."); load() },
+                initialDeviceId = preDev,
+                onDismiss = { showCreate = false; approveTarget = null },
+                onCreated = { showCreate = false; approveTarget = null; toast("Approved & Premium activated!"); load() },
             )
         }
         if (showNotice) {
@@ -533,11 +588,13 @@ class AdminPanelActivity : BaseActivity() {
     }
 
     @Composable
-    private fun CreateKeyDialog(onDismiss: () -> Unit, onCreated: (Models.AdminKey) -> Unit) {
+    private fun CreateKeyDialog(initialDeviceId: String = "", onDismiss: () -> Unit, onCreated: (Models.AdminKey) -> Unit) {
         val cs = MaterialTheme.colorScheme
-        var device by remember { mutableStateOf("") }
+        var device by remember(initialDeviceId) { mutableStateOf(initialDeviceId) }
         var days by remember { mutableStateOf("30") }
         var note by remember { mutableStateOf("") }
+        val courseBatches = remember { Catalog.batches.filter { !it.isDirectRoot() } }
+        val pickedBatches = remember { mutableStateListOf<Int>() }
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("New key", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
@@ -575,6 +632,30 @@ class AdminPanelActivity : BaseActivity() {
                         label = { Text("Student name or note (optional)") }, placeholder = { Text("Rahul, batch 1") },
                         singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
                     )
+                    if (courseBatches.isNotEmpty()) {
+                        Text("Allow Batches (blank = ALL Courses):", color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            courseBatches.forEach { cb ->
+                                val sel = pickedBatches.contains(cb.id)
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (sel) cs.primary else cs.surfaceContainerHighest)
+                                        .clickable { if (sel) pickedBatches.remove(cb.id) else pickedBatches.add(cb.id) }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        (if (sel) "✓  " else "") + cb.name + (if (cb.price > 0) " (₹${cb.price})" else ""),
+                                        color = if (sel) cs.onPrimary else cs.onSurface,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

@@ -111,10 +111,12 @@ class AdminContentActivity : BaseActivity() {
     }
 
     private fun subtitle(m: JsonObject, lecture: Boolean, lvl: Int): String {
+        val priceVal = if (lvl == 0) Models.num(m, "price") else 0
         val pos = Models.num(m, "sort_order")
         val isNew = Models.bool(m, "is_new")
         val prefix = buildString {
             if (isNew) append("NEW  ·  ")
+            if (priceVal > 0) append("₹$priceVal  ·  ")
             if (pos > 0) append("#$pos  ·  ")
         }
         if (lecture) {
@@ -166,7 +168,7 @@ class AdminContentActivity : BaseActivity() {
         })
     }
 
-    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val initialVis: String, val editId: Int?, val lvl: Int, val initialOrder: Int = 0, val initialNew: Boolean = false)
+    private data class FolderDialogState(val title: String, val initialName: String, val initialThumb: String, val initialCat: String, val initialVis: String, val editId: Int?, val lvl: Int, val initialOrder: Int = 0, val initialNew: Boolean = false, val initialPrice: Int = 0)
 
     @Composable
     private fun Root(glassOn: Boolean) {
@@ -296,7 +298,7 @@ class AdminContentActivity : BaseActivity() {
                                 onEdit = {
                                     folderDialog = FolderDialogState(
                                         "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.str(m, "visibility").ifEmpty { if (Models.bool(m, "hidden")) "hidden" else "public" }, Models.num(m, "id"), lvl,
-                                        Models.num(m, "sort_order"), Models.bool(m, "is_new"),
+                                        Models.num(m, "sort_order"), Models.bool(m, "is_new"), Models.num(m, "price"),
                                     )
                                 },
                                 onDelete = { deleteDialog = m to false },
@@ -402,6 +404,7 @@ class AdminContentActivity : BaseActivity() {
             var hideEverywhere by remember(st) { mutableStateOf(st.initialVis == "hidden") }
             var orderTxt by remember(st) { mutableStateOf(if (st.initialOrder > 0) st.initialOrder.toString() else "") }
             var isNew by remember(st) { mutableStateOf(st.initialNew) }
+            var priceTxt by remember(st) { mutableStateOf(if (st.initialPrice > 0) st.initialPrice.toString() else "") }
             AlertDialog(
                 onDismissRequest = { folderDialog = null },
                 title = { Text(st.title, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
@@ -455,6 +458,14 @@ class AdminContentActivity : BaseActivity() {
                                 Switch(checked = hideEverywhere, onCheckedChange = { hideEverywhere = it; if (it) privateAdmin = false })
                             }
                         }
+                        if (st.lvl == 0) {
+                            OutlinedTextField(
+                                value = priceTxt, onValueChange = { priceTxt = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Course Price (₹, blank = free/hide price)") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         OutlinedTextField(
                             value = orderTxt, onValueChange = { orderTxt = it.filter { ch -> ch.isDigit() } },
                             label = { Text("Position (1 = top, blank = newest first)") }, singleLine = true,
@@ -485,9 +496,9 @@ class AdminContentActivity : BaseActivity() {
                             val visOut = when { hideEverywhere -> "hidden"; privateAdmin -> "admin"; else -> "public" }
                             if (st.editId == null) {
                                 val parentId: Int? = if (st.lvl == 0) null else path[st.lvl - 1]
-                                change(Api.Job { Api.addItemVis(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null, orderTxt.toIntOrNull() ?: 0, isNew); null }, "Added.")
+                                change(Api.Job { Api.addItemVis(KINDS[st.lvl], n, parentId, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null, orderTxt.toIntOrNull() ?: 0, isNew, if (st.lvl == 0) (priceTxt.toIntOrNull() ?: 0) else null); null }, "Added.")
                             } else {
-                                run(Api.Job<JsonObject> { Api.renameItemVis(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null, orderTxt.toIntOrNull() ?: 0, isNew) }, object : Api.Callback<JsonObject> {
+                                run(Api.Job<JsonObject> { Api.renameItemVis(KINDS[st.lvl], st.editId, n, th, if (st.lvl == 0) category else null, if (st.lvl == 0) visOut else null, orderTxt.toIntOrNull() ?: 0, isNew, if (st.lvl == 0) (priceTxt.toIntOrNull() ?: 0) else null) }, object : Api.Callback<JsonObject> {
                                     override fun onSuccess(res: JsonObject) {
                                         Catalog.dirty = true
                                         Catalog.load(null)
@@ -976,7 +987,7 @@ class AdminContentActivity : BaseActivity() {
                         if (q720.isNotBlank()) qMap["720p"] = q720.trim()
                         if (q1080.isNotBlank()) qMap["1080p"] = q1080.trim()
                         if (q2k.isNotBlank()) qMap["2k"] = q2k.trim()
-                        onSave(id, folderKind, folderId, t, video.trim(), pdf.trim(), free, thumb.trim(), qMap, orderTxt.toIntOrNull() ?: 0, isNew)
+                        onSave(id, folderKind, folderId, t, video.trim(), pdf.trim(), free, thumb.trim(), qMap, orderTxt.toIntOrNull() ?: 0, isNew, if (st.lvl == 0) (priceTxt.toIntOrNull() ?: 0) else null)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                 ) { Text("Save") }

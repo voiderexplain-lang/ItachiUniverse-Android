@@ -106,6 +106,7 @@ class HomeActivity : BaseActivity() {
         val admin = Api.hasAdminSession()
         RemoteConfig.refreshAsync(this, false) { applyScreenshotPolicy() }
         Catalog.load { refresh() }
+        Thread { Api.registerDevice(applicationContext) }.start()
         loadAnnouncement()
         loadAbout()
         Updater.check(this, false)
@@ -318,6 +319,7 @@ class HomeActivity : BaseActivity() {
                     item(key = "b${b.id}") {
                         val libPills = buildList {
                             if (b.isNew) add("NEW")
+                            if (b.price > 0) add("₹${b.price}")
                             if ("admin".equals(b.visibility, true)) add("PRIVATE")
                             add("${b.subjects.size} folders")
                             add("${b.lectures()} videos")
@@ -442,7 +444,7 @@ class HomeActivity : BaseActivity() {
                         }
                         item(key = "hub_grid") {
                             val hubItems = listOf(
-                                Triple("courses", "Courses", "Batches"),
+                                Triple("courses", "Paid Courses", "Batches"),
                                 Triple("live", "Live", "Live Classes"),
                                 Triple("tests", "Tests", "MCQ & Quiz"),
                                 Triple("syllabus", "Syllabus", "Branch & Sem"),

@@ -336,6 +336,7 @@ class CategoryActivity : BaseActivity() {
                                         val sel = selectedBatchIds.contains(b.id)
                                         val fPills = buildList {
                                             if (b.isNew) add("NEW")
+                                            if (b.price > 0) add("₹${b.price}")
                                             if ("admin".equals(b.visibility, true)) add("PRIVATE")
                                             add("${b.subjects.size} folders")
                                             add("${b.lectures()} files")

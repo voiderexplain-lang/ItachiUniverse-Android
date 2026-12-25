@@ -20,6 +20,7 @@ public final class Models {
         public int duration;   // seconds, 0 = not known yet
         public String thumbV = "";   // changes when the admin sets another thumbnail link; empty = none
         public List<String> qualities = new ArrayList<>();
+        public int price = 0;
         public int sortOrder = 0;
         public boolean isNew = false;
     }
@@ -249,6 +250,7 @@ public final class Models {
             batch.visibility = (vis == null || vis.isEmpty()) ? (bool(b, "hidden") ? "admin" : "public") : vis.toLowerCase();
             batch.hidden = !"public".equals(batch.visibility);
             batch.thumbV = str(b, "thumb_v");
+            batch.price = num(b, "price");
             batch.sortOrder = num(b, "sort_order");
             batch.isNew = bool(b, "is_new");
             batch.tint = TINTS[bi % 4];

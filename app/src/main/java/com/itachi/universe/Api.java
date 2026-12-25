@@ -492,6 +492,38 @@ public final class Api {
         return Models.AdminStats.from(call("GET", "/admin/stats", null).getAsJsonObject());
     }
 
+
+    public static void registerDevice(android.content.Context ctx) {
+        if (ctx == null) return;
+        try {
+            JsonObject b = new JsonObject();
+            b.addProperty("device_id", DeviceId.get(ctx));
+            b.addProperty("model", (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim());
+            String un = ctx.getSharedPreferences("itachi", android.content.Context.MODE_PRIVATE).getString("user_name", "");
+            b.addProperty("name", un == null ? "" : un);
+            b.addProperty("app_ver", BuildConfig.VERSION_NAME);
+            call("POST", "/device/register", b, 15);
+        } catch (Exception ignored) {}
+    }
+
+    public static JsonArray adminDevices() throws ApiException {
+        JsonElement el = call("GET", "/admin/devices", null, 25);
+        return (el != null && el.isJsonArray()) ? el.getAsJsonArray() : new JsonArray();
+    }
+
+    public static Models.AdminKey approveDevice(String deviceId, int days, String note, java.util.List<Integer> batchIds) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("device_id", deviceId);
+        body.addProperty("days", days);
+        body.addProperty("note", note == null ? "" : note);
+        JsonArray arr = new JsonArray();
+        if (batchIds != null) {
+            for (Integer id : batchIds) arr.add(id);
+        }
+        body.add("batch_ids", arr);
+        return Models.AdminKey.from(call("POST", "/admin/devices/" + deviceId + "/approve", body).getAsJsonObject());
+    }
+
     public static java.util.List<Models.AdminKey> adminKeys(String q) throws ApiException {
         String enc;
         try { enc = URLEncoder.encode(q, "UTF-8"); } catch (Exception e) { enc = ""; }
@@ -574,6 +606,10 @@ public final class Api {
     }
 
     public static JsonObject addItemVis(String kind, String name, Integer parentId, String thumb, String category, String visibility, Integer sortOrder, Boolean isNew) throws ApiException {
+        return addItemVis(kind, name, parentId, thumb, category, visibility, sortOrder, isNew, null);
+    }
+
+    public static JsonObject addItemVis(String kind, String name, Integer parentId, String thumb, String category, String visibility, Integer sortOrder, Boolean isNew, Integer price) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
@@ -582,6 +618,7 @@ public final class Api {
         if (visibility != null && !visibility.isEmpty()) body.addProperty("visibility", visibility);
         if (sortOrder != null) body.addProperty("sort_order", sortOrder);
         if (isNew != null) body.addProperty("is_new", isNew);
+        if (price != null) body.addProperty("price", price);
         JsonElement el = call("POST", "/admin/" + kind, body);
         return (el != null && el.isJsonObject()) ? el.getAsJsonObject() : new JsonObject();
     }
@@ -591,6 +628,10 @@ public final class Api {
     }
 
     public static JsonObject renameItemVis(String kind, int id, String name, String thumb, String category, String visibility, Integer sortOrder, Boolean isNew) throws ApiException {
+        return renameItemVis(kind, id, name, thumb, category, visibility, sortOrder, isNew, null);
+    }
+
+    public static JsonObject renameItemVis(String kind, int id, String name, String thumb, String category, String visibility, Integer sortOrder, Boolean isNew, Integer price) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
         body.addProperty("thumb_url", thumb);
@@ -598,6 +639,7 @@ public final class Api {
         if (visibility != null && !visibility.isEmpty()) body.addProperty("visibility", visibility);
         if (sortOrder != null) body.addProperty("sort_order", sortOrder);
         if (isNew != null) body.addProperty("is_new", isNew);
+        if (price != null) body.addProperty("price", price);
         JsonElement el = call("PATCH", "/admin/" + kind + "/" + id, body);
         return (el != null && el.isJsonObject()) ? el.getAsJsonObject() : new JsonObject();
     }
