@@ -1,8 +1,11 @@
 package com.itachi.universe
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -187,6 +190,30 @@ class AdminContentActivity : BaseActivity() {
         var folderDialog by remember { mutableStateOf<FolderDialogState?>(null) }
         var lectureDialog by remember { mutableStateOf<Pair<Boolean, JsonObject?>>(false to null) }
         var showTgTopicDialog by remember { mutableStateOf(false) }
+        var showTxtImportDialog by remember { mutableStateOf(false) }
+        var txtContent by remember { mutableStateOf("") }
+        var txtFileName by remember { mutableStateOf("") }
+        var txtBatchName by remember { mutableStateOf("") }
+        var txtUsePath by remember { mutableStateOf(true) }
+        var txtFree by remember { mutableStateOf(false) }
+        var txtBusy by remember { mutableStateOf(false) }
+
+        val txtFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            try {
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                if (raw.isBlank()) {
+                    toast("Selected TXT file is empty.")
+                } else {
+                    txtContent = raw
+                    txtFileName = uri.lastPathSegment?.substringAfterLast('/') ?: "selected.txt"
+                    val cnt = Regex("(?i)video\s+name\s*:").findAll(raw).count()
+                    toast("Loaded $txtFileName (${if (cnt > 0) "$cnt videos" else "${raw.length} chars"})")
+                }
+            } catch (e: Exception) {
+                toast("Could not read file: ${e.message}")
+            }
+        }
         var showMqTopicDialog by remember { mutableStateOf(false) }
         var showSmartTopicDialog by remember { mutableStateOf(false) }
         var importingTopic by remember { mutableStateOf(false) }
@@ -370,6 +397,18 @@ class AdminContentActivity : BaseActivity() {
                                 startActivity(Intent(this@AdminContentActivity, AdminStudyActivity::class.java).putExtra("direct_mode", true))
                             }
                         }
+                        ChoiceCard(
+                            "Import from TXT (Upload / Paste)",
+                            "Upload .txt file or paste text to auto-create folders & all video qualities",
+                            icon = R.drawable.m_book_open_variant_outline,
+                        ) {
+                            showAddChoice = false
+                            txtFileName = ""
+                            txtBatchName = ""
+                            txtUsePath = true
+                            txtFree = false
+                            showTxtImportDialog = true
+                        }
                         if (lvl > 0) ChoiceCard("Import from TG Topic", "Bulk-add & auto-sync videos from a Telegram topic", icon = R.drawable.m_play) {
                             showAddChoice = false
                             showTgTopicDialog = true
@@ -393,6 +432,140 @@ class AdminContentActivity : BaseActivity() {
                     }
                 },
                 confirmButton = { TextButton(onClick = { showAddChoice = false }) { Text("Cancel") } },
+            )
+        }
+
+        if (showTxtImportDialog) {
+            val detectedCount = remember(txtContent) {
+                Regex("(?i)video\s+name\s*:").findAll(txtContent).count()
+            }
+            AlertDialog(
+                onDismissRequest = { if (!txtBusy) showTxtImportDialog = false },
+                title = { Text("Import from TXT", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            if (lvl == 0) "Upload a .txt file or paste TXT content. Folders & all video qualities will be created automatically."
+                            else "Upload or paste TXT. Videos will auto-route to their exact Subject/Unit folder from the TXT path.",
+                            color = cs.onSurfaceVariant,
+                            fontSize = 12.5.sp,
+                        )
+                        OutlinedButton(
+                            enabled = !txtBusy,
+                            onClick = { txtFilePicker.launch(arrayOf("text/plain", "text/*", "*/*")) },
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (txtFileName.isNotEmpty()) "Picked: $txtFileName (Change)"
+                                else "Upload .txt File from Phone",
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        if (detectedCount > 0) {
+                            Text(
+                                "Detected ~$detectedCount video entries ready to import",
+                                color = cs.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        if (lvl == 0) {
+                            OutlinedTextField(
+                                value = txtBatchName,
+                                onValueChange = { txtBatchName = it },
+                                label = { Text("Course / Batch name (optional, auto from TXT)") },
+                                singleLine = true,
+                                enabled = !txtBusy,
+                                shape = MaterialTheme.shapes.large,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = txtContent,
+                            onValueChange = { txtContent = it },
+                            label = { Text("Or paste TXT content here") },
+                            minLines = 4,
+                            maxLines = 8,
+                            enabled = !txtBusy,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Auto-route by TXT path", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Save each video into its exact Subject/Unit folder", color = cs.onSurfaceVariant, fontSize = 11.5.sp)
+                            }
+                            Switch(checked = txtUsePath, onCheckedChange = { txtUsePath = it }, enabled = !txtBusy)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Mark videos as Free", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Switch(checked = txtFree, onCheckedChange = { txtFree = it }, enabled = !txtBusy)
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !txtBusy, onClick = { showTxtImportDialog = false }) { Text("Cancel") }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !txtBusy && txtContent.trim().length >= 10,
+                        onClick = {
+                            val folderKind = when (lvl) {
+                                1 -> "batch"
+                                2 -> "subject"
+                                3 -> "unit"
+                                else -> null
+                            }
+                            val folderId = if (lvl > 0) path.lastOrNull() else null
+                            val cat = selectedCat ?: "courses"
+                            txtBusy = true
+                            run(
+                                Api.Job {
+                                    Api.importTxt(folderKind, folderId, txtContent, txtBatchName, cat, txtFree, txtUsePath)
+                                },
+                                object : Api.Callback<JsonObject> {
+                                    override fun onSuccess(res: JsonObject) {
+                                        txtBusy = false
+                                        showTxtImportDialog = false
+                                        txtContent = ""
+                                        txtFileName = ""
+                                        val addedN = Models.num(res, "added")
+                                        val updN = Models.num(res, "updated")
+                                        val subN = Models.num(res, "subjects_created")
+                                        val unitN = Models.num(res, "units_created")
+                                        Catalog.dirty = true
+                                        Catalog.load(null)
+                                        toast("Imported! Added $addedN · Updated $updN · +$subN subjects · +$unitN units")
+                                        load()
+                                    }
+                                    override fun onError(e: Api.ApiException) {
+                                        txtBusy = false
+                                        if (e.unauthorized) toLogin() else toast(e.message ?: "TXT import failed.")
+                                    }
+                                },
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        if (txtBusy) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.onPrimary)
+                        } else {
+                            Text("Import Now", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
             )
         }
 

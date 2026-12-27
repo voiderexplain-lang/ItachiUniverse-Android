@@ -756,6 +756,25 @@ public final class Api {
         return call("POST", "/admin/lectures/import-tg-topic", body, 90).getAsJsonObject();
     }
 
+    /** Bulk-import lectures + multi-quality URLs + auto folders from a TXT file or pasted text. */
+    public static JsonObject importTxt(
+            String folderKind, Integer folderId, String content,
+            String batchName, String category, boolean free, boolean usePath)
+            throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("content", content == null ? "" : content);
+        if (batchName != null && !batchName.trim().isEmpty()) {
+            body.addProperty("batch_name", batchName.trim());
+        }
+        body.addProperty("category", category == null || category.trim().isEmpty() ? "courses" : category.trim());
+        body.addProperty("free", free);
+        body.addProperty("use_path", usePath);
+        if (folderKind != null && folderId != null) {
+            body.addProperty(folderKind + "_id", folderId);
+        }
+        return call("POST", "/admin/lectures/import-txt", body, 120).getAsJsonObject();
+    }
+
     public static JsonObject importTgSmart(
             String folderKind, Integer folderId, String chatId, String topicId, boolean free)
             throws ApiException {
