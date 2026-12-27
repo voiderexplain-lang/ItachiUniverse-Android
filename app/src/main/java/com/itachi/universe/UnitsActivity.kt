@@ -40,7 +40,7 @@ class UnitsActivity : BaseActivity() {
         data class Leaf(
             val displayName: String,
             val unitIndex: Int,
-            val unit: Models.Unit,
+            val unit: Models.UnitItem,
         ) : UnitNode()
     }
 
@@ -76,7 +76,7 @@ class UnitsActivity : BaseActivity() {
                 val nodes = remember(subject.units, subPath) {
                     val out = mutableListOf<UnitNode>()
                     val groupOrder = mutableListOf<String>()
-                    val groupUnits = linkedMapOf<String, MutableList<Pair<Int, Models.Unit>>>()
+                    val groupUnits = linkedMapOf<String, MutableList<Pair<Int, Models.UnitItem>>>()
                     val leaves = mutableListOf<UnitNode.Leaf>()
 
                     subject.units.forEachIndexed { ui, unit ->
