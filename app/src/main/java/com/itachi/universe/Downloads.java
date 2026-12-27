@@ -202,8 +202,233 @@ public final class Downloads {
         throw new IOException("Direct stream URL unavailable for this video. Please retry.");
     }
 
+    private static Request.Builder buildReq(String url, Map<String, String> headers) {
+        Request.Builder rb = new Request.Builder().url(url);
+        if (url != null && (url.contains("/s?t=v1.") || url.contains(".workers.dev/"))) {
+            try {
+                java.net.URL parsed = new java.net.URL(url);
+                String origin = parsed.getProtocol() + "://" + parsed.getHost();
+                rb.header("Origin", origin);
+                rb.header("Referer", origin + "/");
+            } catch (Exception ignored) { }
+        }
+        if (headers != null) {
+            for (Map.Entry<String, String> h : headers.entrySet()) rb.header(h.getKey(), h.getValue());
+        }
+        return rb;
+    }
+
+    private static String fetchText(String url, Map<String, String> headers) throws IOException {
+        try (Response resp = http.newCall(buildReq(url, headers).build()).execute()) {
+            if (!resp.isSuccessful() || resp.body() == null) {
+                throw new IOException("Playlist fetch failed (" + resp.code() + ").");
+            }
+            return resp.body().string();
+        }
+    }
+
+    private static byte[] fetchBytesWithRetry(String url, Map<String, String> headers, AtomicBoolean cancel) throws IOException {
+        IOException lastErr = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (cancel.get()) throw new IOException("cancelled");
+            try (Response resp = http.newCall(buildReq(url, headers).build()).execute()) {
+                if (!resp.isSuccessful() || resp.body() == null) {
+                    lastErr = new IOException("Segment HTTP " + resp.code());
+                } else {
+                    return resp.body().bytes();
+                }
+            } catch (IOException e) {
+                if (cancel.get()) throw new IOException("cancelled");
+                lastErr = e;
+            }
+            try { Thread.sleep(400L * (attempt + 1)); } catch (InterruptedException ignored) { }
+        }
+        throw lastErr != null ? lastErr : new IOException("Segment download failed.");
+    }
+
+    private static String resolveUrl(String baseUrl, String ref) {
+        if (ref == null) return "";
+        String r = ref.trim();
+        if (r.startsWith("http://") || r.startsWith("https://")) return r;
+        try {
+            return java.net.URI.create(baseUrl).resolve(r).toString();
+        } catch (Exception e) {
+            return r;
+        }
+    }
+
+    private static String extractAttr(String line, String attrName) {
+        String key = attrName + "=";
+        int idx = line.indexOf(key);
+        if (idx < 0) return null;
+        int start = idx + key.length();
+        if (start >= line.length()) return null;
+        if (line.charAt(start) == '"') {
+            int end = line.indexOf('"', start + 1);
+            return end > start ? line.substring(start + 1, end) : null;
+        }
+        int end = line.indexOf(',', start);
+        return (end > start ? line.substring(start, end) : line.substring(start)).trim();
+    }
+
+    private static byte[] parseIvHex(String hex, long seq) {
+        byte[] iv = new byte[16];
+        if (hex != null) {
+            String h = hex.trim();
+            if (h.startsWith("0x") || h.startsWith("0X")) h = h.substring(2);
+            if (h.length() == 32) {
+                for (int i = 0; i < 16; i++) {
+                    iv[i] = (byte) Integer.parseInt(h.substring(i * 2, i * 2 + 2), 16);
+                }
+                return iv;
+            }
+        }
+        for (int i = 15; i >= 8; i--) {
+            iv[i] = (byte) (seq & 0xFF);
+            seq >>>= 8;
+        }
+        return iv;
+    }
+
+    /** Downloads an HLS (.m3u8) VOD lecture into a single playable offline file with live progress. */
+    private static void downloadHls(Context c, int id, String m3u8Url, Map<String, String> headers, AtomicBoolean cancel) throws Exception {
+        String playlistUrl = m3u8Url;
+        String text = fetchText(playlistUrl, headers);
+
+        // 1) If master playlist (#EXT-X-STREAM-INF), select best variant playlist
+        if (text.contains("#EXT-X-STREAM-INF")) {
+            String[] lines = text.split("\r?\n");
+            long bestBw = -1;
+            String bestUri = null;
+            for (int i = 0; i < lines.length; i++) {
+                String ln = lines[i].trim();
+                if (ln.startsWith("#EXT-X-STREAM-INF")) {
+                    long bw = 0;
+                    String bwStr = extractAttr(ln, "BANDWIDTH");
+                    if (bwStr != null) {
+                        try { bw = Long.parseLong(bwStr.trim()); } catch (Exception ignored) { }
+                    }
+                    for (int j = i + 1; j < lines.length; j++) {
+                        String cand = lines[j].trim();
+                        if (cand.isEmpty() || cand.startsWith("#")) continue;
+                        if (bestUri == null || bw > bestBw) {
+                            bestBw = bw;
+                            bestUri = cand;
+                        }
+                        break;
+                    }
+                }
+            }
+            if (bestUri == null) throw new IOException("No playable stream found in playlist.");
+            playlistUrl = resolveUrl(playlistUrl, bestUri);
+            text = fetchText(playlistUrl, headers);
+        }
+
+        // 2) Parse media playlist segments, optional init map, and optional standard HLS AES-128 key
+        String[] lines = text.split("\r?\n");
+        long mediaSeq = 0;
+        String initMapUrl = null;
+        String curKeyUri = null;
+        String curKeyIv = null;
+        List<String[]> segs = new ArrayList<>(); // {segUrl, keyUri, keyIv, seqStr}
+        long seqCounter = 0;
+        boolean seqSet = false;
+
+        for (String raw : lines) {
+            String ln = raw.trim();
+            if (ln.isEmpty()) continue;
+            if (ln.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
+                try {
+                    mediaSeq = Long.parseLong(ln.substring("#EXT-X-MEDIA-SEQUENCE:".length()).trim());
+                    if (!seqSet) { seqCounter = mediaSeq; seqSet = true; }
+                } catch (Exception ignored) { }
+            } else if (ln.startsWith("#EXT-X-MAP:")) {
+                String u = extractAttr(ln, "URI");
+                if (u != null && !u.isEmpty()) initMapUrl = resolveUrl(playlistUrl, u);
+            } else if (ln.startsWith("#EXT-X-KEY:")) {
+                String method = extractAttr(ln, "METHOD");
+                if ("NONE".equalsIgnoreCase(method)) {
+                    curKeyUri = null;
+                    curKeyIv = null;
+                } else if ("AES-128".equalsIgnoreCase(method)) {
+                    String u = extractAttr(ln, "URI");
+                    curKeyUri = (u != null && !u.isEmpty()) ? resolveUrl(playlistUrl, u) : null;
+                    curKeyIv = extractAttr(ln, "IV");
+                }
+            } else if (!ln.startsWith("#")) {
+                segs.add(new String[]{ resolveUrl(playlistUrl, ln), curKeyUri, curKeyIv, String.valueOf(seqCounter) });
+                seqCounter++;
+            }
+        }
+
+        if (segs.isEmpty()) throw new IOException("No video segments found in HLS playlist.");
+
+        File part = part(c, id);
+        if (part.exists()) part.delete();
+
+        Map<String, byte[]> keyCache = new java.util.HashMap<>();
+        long doneBytes = 0;
+        long tick = System.currentTimeMillis();
+        long tickBytes = 0;
+        long bps = 0;
+        int totalSegs = segs.size();
+
+        try (java.io.OutputStream out = new java.io.BufferedOutputStream(new FileOutputStream(part, false), 262144)) {
+            if (initMapUrl != null) {
+                byte[] initData = fetchBytesWithRetry(initMapUrl, headers, cancel);
+                out.write(initData);
+                doneBytes += initData.length;
+            }
+            for (int i = 0; i < totalSegs; i++) {
+                if (cancel.get()) throw new IOException("cancelled");
+                String[] s = segs.get(i);
+                byte[] segBytes = fetchBytesWithRetry(s[0], headers, cancel);
+                if (s[1] != null) {
+                    byte[] keyBytes = keyCache.get(s[1]);
+                    if (keyBytes == null) {
+                        keyBytes = fetchBytesWithRetry(s[1], headers, cancel);
+                        keyCache.put(s[1], keyBytes);
+                    }
+                    long seqNum = Long.parseLong(s[3]);
+                    javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");
+                    cipher.init(
+                            javax.crypto.Cipher.DECRYPT_MODE,
+                            new javax.crypto.spec.SecretKeySpec(keyBytes, "AES"),
+                            new javax.crypto.spec.IvParameterSpec(parseIvHex(s[2], seqNum))
+                    );
+                    segBytes = cipher.doFinal(segBytes);
+                }
+                out.write(segBytes);
+                doneBytes += segBytes.length;
+
+                int pct = (int) Math.min(99, ((i + 1L) * 100L) / totalSegs);
+                long estTotal = (i + 1) > 0 ? (doneBytes * totalSegs) / (i + 1) : 0;
+                long now = System.currentTimeMillis();
+                if (now - tick >= 450 || i == totalSegs - 1) {
+                    long inst = (doneBytes - tickBytes) * 1000L / Math.max(1L, now - tick);
+                    bps = bps == 0 ? inst : (bps * 6 + inst * 4) / 10;
+                    tick = now;
+                    tickBytes = doneBytes;
+                    stats.put(id, new long[]{doneBytes, Math.max(estTotal, doneBytes), bps});
+                    progress.put(id, pct);
+                    ping();
+                } else {
+                    progress.put(id, pct);
+                }
+            }
+            out.flush();
+        }
+
+        File fin = file(c, id);
+        if (fin.exists()) fin.delete();
+        if (!part.renameTo(fin)) throw new IOException("Could not save the downloaded video.");
+    }
+
     private static void downloadDirectHttp(Context c, int id, String url, Map<String, String> headers, AtomicBoolean cancel) throws Exception {
-        if (url.toLowerCase().contains(".m3u8")) throw new IOException("This video is a live-style stream and cannot be saved.");
+        if (url != null && url.toLowerCase(java.util.Locale.US).contains(".m3u8")) {
+            downloadHls(c, id, url, headers, cancel);
+            return;
+        }
         File part = part(c, id);
         long have = part.exists() ? part.length() : 0;
         Request.Builder rb = new Request.Builder().url(url);

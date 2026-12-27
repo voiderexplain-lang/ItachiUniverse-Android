@@ -42,6 +42,7 @@ class AdminContentActivity : BaseActivity() {
 
     private var data by mutableStateOf(JsonArray())
     private var path by mutableStateOf<List<Int>>(emptyList())
+    private var unitGroupPath by mutableStateOf<List<String>>(emptyList())
     private var selectedCat by mutableStateOf<String?>(null)
     private var loading by mutableStateOf(true)
     private var error by mutableStateOf<String?>(null)
@@ -58,6 +59,7 @@ class AdminContentActivity : BaseActivity() {
     }
 
     private fun goUp() {
+        if (unitGroupPath.isNotEmpty()) { unitGroupPath = unitGroupPath.dropLast(1); return }
         if (path.isNotEmpty()) { path = path.dropLast(1); return }
         if (selectedCat != null) { selectedCat = null; return }
         finish()
@@ -181,6 +183,7 @@ class AdminContentActivity : BaseActivity() {
         val caption = if (lvl == 0) "Admin" else "Back"
         val catNames = mapOf("courses" to "Courses", "live" to "Live", "tests" to "Tests", "syllabus" to "Syllabus", "notice" to "Notice", "study_material" to "Study Material", "pyq" to "PYQ Bank")
         val title = when {
+            lvl == 2 && unitGroupPath.isNotEmpty() -> unitGroupPath.last()
             lvl > 0 -> curObj?.let { titleOf(it) } ?: "Content"
             selectedCat != null -> catNames[selectedCat] ?: "Content"
             else -> "Content Manager"
@@ -320,12 +323,84 @@ class AdminContentActivity : BaseActivity() {
                                 }
                             }
                         } else {
+                        if (lvl == 2) {
+                            val sepRegex = Regex("""\s*[›>]\s*""")
+                            val groupOrder = mutableListOf<String>()
+                            val groupMap = linkedMapOf<String, MutableList<JsonObject>>()
+                            val leafUnits = mutableListOf<Pair<String, JsonObject>>()
+                            for (u in folderItems) {
+                                val parts = titleOf(u).split(sepRegex).map { it.trim() }.filter { it.isNotEmpty() }
+                                if (parts.size <= unitGroupPath.size) continue
+                                var ok = true
+                                for (i in unitGroupPath.indices) {
+                                    if (!parts[i].equals(unitGroupPath[i], ignoreCase = true)) { ok = false; break }
+                                }
+                                if (!ok) continue
+                                if (parts.size == unitGroupPath.size + 1) {
+                                    leafUnits.add(parts.last() to u)
+                                } else {
+                                    val gName = parts[unitGroupPath.size]
+                                    val gKey = gName.lowercase()
+                                    if (!groupMap.containsKey(gKey)) {
+                                        groupOrder.add(gKey)
+                                        groupMap[gKey] = mutableListOf()
+                                    }
+                                    groupMap[gKey]!!.add(u)
+                                }
+                            }
+                            items(groupOrder, key = { "grp_${unitGroupPath.size}_$it" }) { gKey ->
+                                val list = groupMap[gKey] ?: emptyList()
+                                val gTitle = list.firstOrNull()?.let { titleOf(it).split(sepRegex).map { s -> s.trim() }.filter { s -> s.isNotEmpty() }.getOrNull(unitGroupPath.size) } ?: gKey
+                                val totalFiles = list.sumOf { lecturesIn(it) }
+                                val subFolders = list.mapNotNull { titleOf(it).split(sepRegex).map { s -> s.trim() }.filter { s -> s.isNotEmpty() }.getOrNull(unitGroupPath.size + 1)?.lowercase() }.toSet().size
+                                val shape = RoundedCornerShape(22.dp)
+                                Row(
+                                    Modifier.fillMaxWidth().cardSurface(shape)
+                                        .clickable { unitGroupPath = unitGroupPath + gTitle }
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
+                                            .background(Brush.linearGradient(listOf(cs.primary, Color(0xFF4A0D16)))),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        MIcon(R.drawable.m_folder_outline, Color.White, 22.dp)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(gTitle, color = cs.onSurface, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFont, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text("$subFolders folders  ·  $totalFiles files", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                    }
+                                    Text("›", color = cs.onSurfaceVariant, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            items(leafUnits, key = { "f-${Models.num(it.second, "id")}" }) { (shortName, m) ->
+                                ContentCard(
+                                    m = m,
+                                    lecture = false,
+                                    sub = subtitle(m, false, lvl),
+                                    onClick = { path = path + Models.num(m, "id") },
+                                    onEdit = {
+                                        folderDialog = FolderDialogState(
+                                            "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.str(m, "visibility").ifEmpty { if (Models.bool(m, "hidden")) "hidden" else "public" }, Models.num(m, "id"), lvl,
+                                            Models.num(m, "sort_order"), Models.bool(m, "is_new"), Models.num(m, "price"),
+                                        )
+                                    },
+                                    onDelete = { deleteDialog = m to false },
+                                    titleOverride = shortName,
+                                )
+                            }
+                        } else {
                         items(folderItems, key = { "f-${Models.num(it, "id")}" }) { m ->
                             ContentCard(
                                 m = m,
                                 lecture = false,
                                 sub = subtitle(m, false, lvl),
-                                onClick = { path = path + Models.num(m, "id") },
+                                onClick = {
+                                    unitGroupPath = emptyList()
+                                    path = path + Models.num(m, "id")
+                                },
                                 onEdit = {
                                     folderDialog = FolderDialogState(
                                         "Edit ${WORDS[lvl]}", titleOf(m), Models.str(m, "thumb_url"), Models.str(m, "category").ifEmpty { "courses" }, Models.str(m, "visibility").ifEmpty { if (Models.bool(m, "hidden")) "hidden" else "public" }, Models.num(m, "id"), lvl,
@@ -335,7 +410,8 @@ class AdminContentActivity : BaseActivity() {
                                 onDelete = { deleteDialog = m to false },
                             )
                         }
-                        items(lectureItems, key = { "l-${Models.num(it, "id")}" }) { m ->
+                        }
+                        if (!(lvl == 2 && unitGroupPath.isNotEmpty())) items(lectureItems, key = { "l-${Models.num(it, "id")}" }) { m ->
                             ContentCard(
                                 m = m,
                                 lecture = true,
@@ -380,7 +456,8 @@ class AdminContentActivity : BaseActivity() {
                                 icon = R.drawable.m_folder_outline,
                             ) {
                                 showAddChoice = false
-                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", "", "", selectedCat ?: "courses", "public", null, lvl)
+                                val initPrefix = if (lvl == 2 && unitGroupPath.isNotEmpty()) unitGroupPath.joinToString(" › ") + " › " else ""
+                                folderDialog = FolderDialogState("New ${WORDS[lvl]}", initPrefix, "", selectedCat ?: "courses", "public", null, lvl)
                             }
                         }
                         ChoiceCard(
@@ -401,7 +478,7 @@ class AdminContentActivity : BaseActivity() {
                                 startActivity(Intent(this@AdminContentActivity, AdminStudyActivity::class.java).putExtra("direct_mode", true))
                             }
                         }
-                        if (lvl == 1) ChoiceCard(
+                        if (lvl == 1 || lvl == 2) ChoiceCard(
                             "Link Existing Subject (Live Mirror)",
                             "Share a common subject (like Maths/Physics) across branches — edit once, updates everywhere!",
                             icon = R.drawable.m_folder_outline,
@@ -1018,7 +1095,7 @@ class AdminContentActivity : BaseActivity() {
             )
         }
 
-        if (showLinkSubjectsDialog && lvl == 1 && path.isNotEmpty()) {
+        if (showLinkSubjectsDialog && (lvl == 1 || lvl == 2) && path.isNotEmpty()) {
             val targetBatchId = path[0]
             val candidates = remember(data, targetBatchId) {
                 val out = mutableListOf<Triple<Int, String, String>>()
@@ -1188,6 +1265,7 @@ class AdminContentActivity : BaseActivity() {
         onClick: () -> Unit,
         onEdit: () -> Unit,
         onDelete: () -> Unit,
+        titleOverride: String? = null,
     ) {
         val cs = MaterialTheme.colorScheme
         val shape = RoundedCornerShape(22.dp)
@@ -1212,7 +1290,7 @@ class AdminContentActivity : BaseActivity() {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    titleOf(m), color = cs.onSurface, fontSize = 16.sp,
+                    titleOverride ?: titleOf(m), color = cs.onSurface, fontSize = 16.sp,
                     fontWeight = FontWeight.Bold, fontFamily = DisplayFont,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
