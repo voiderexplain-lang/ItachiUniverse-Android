@@ -207,7 +207,7 @@ class AdminContentActivity : BaseActivity() {
                 } else {
                     txtContent = raw
                     txtFileName = uri.lastPathSegment?.substringAfterLast('/') ?: "selected.txt"
-                    val cnt = Regex("(?i)video\s+name\s*:").findAll(raw).count()
+                    val cnt = Regex("""(?i)video\s+name\s*:""").findAll(raw).count()
                     toast("Loaded $txtFileName (${if (cnt > 0) "$cnt videos" else "${raw.length} chars"})")
                 }
             } catch (e: Exception) {
@@ -437,7 +437,7 @@ class AdminContentActivity : BaseActivity() {
 
         if (showTxtImportDialog) {
             val detectedCount = remember(txtContent) {
-                Regex("(?i)video\s+name\s*:").findAll(txtContent).count()
+                Regex("""(?i)video\s+name\s*:""").findAll(txtContent).count()
             }
             AlertDialog(
                 onDismissRequest = { if (!txtBusy) showTxtImportDialog = false },
