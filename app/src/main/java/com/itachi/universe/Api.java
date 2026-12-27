@@ -775,6 +775,22 @@ public final class Api {
         return call("POST", "/admin/lectures/import-txt", body, 120).getAsJsonObject();
     }
 
+    public static JsonObject linkSubjectsToBatch(int batchId, java.util.List<Integer> subjectIds) throws ApiException {
+        JsonObject body = new JsonObject();
+        JsonArray arr = new JsonArray();
+        if (subjectIds != null) {
+            for (Integer id : subjectIds) {
+                if (id != null && id > 0) arr.add(id);
+            }
+        }
+        body.add("subject_ids", arr);
+        return call("POST", "/admin/batches/" + batchId + "/link-subjects", body, 30).getAsJsonObject();
+    }
+
+    public static void unlinkSubjectFromBatch(int batchId, int subjectId) throws ApiException {
+        call("DELETE", "/admin/batches/" + batchId + "/link-subjects/" + subjectId, null, 30);
+    }
+
     public static JsonObject importTgSmart(
             String folderKind, Integer folderId, String chatId, String topicId, boolean free)
             throws ApiException {

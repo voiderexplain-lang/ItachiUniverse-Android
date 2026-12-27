@@ -131,7 +131,7 @@ class AdminContentActivity : BaseActivity() {
         }
         return prefix + when (lvl) {
             0 -> (when (Models.str(m, "visibility")) { "hidden" -> "HIDDEN  ·  "; "admin" -> "PRIVATE  ·  "; else -> "" }) + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} files"
-            1 -> "${m.getAsJsonArray("units").size()} units, ${lecturesIn(m)} files"
+            1 -> (if (Models.bool(m, "linked")) "LINKED (${Models.str(m, "source_batch_name")})  ·  " else "") + "${m.getAsJsonArray("units").size()} units, ${lecturesIn(m)} files"
             else -> "${lecturesIn(m)} files"
         }
     }
@@ -191,6 +191,10 @@ class AdminContentActivity : BaseActivity() {
         var lectureDialog by remember { mutableStateOf<Pair<Boolean, JsonObject?>>(false to null) }
         var showTgTopicDialog by remember { mutableStateOf(false) }
         var showTxtImportDialog by remember { mutableStateOf(false) }
+        var showLinkSubjectsDialog by remember { mutableStateOf(false) }
+        var linkSearch by remember { mutableStateOf("") }
+        var linkSelectedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+        var linkBusy by remember { mutableStateOf(false) }
         var txtContent by remember { mutableStateOf("") }
         var txtFileName by remember { mutableStateOf("") }
         var txtBatchName by remember { mutableStateOf("") }
@@ -396,6 +400,22 @@ class AdminContentActivity : BaseActivity() {
                                 showAddChoice = false
                                 startActivity(Intent(this@AdminContentActivity, AdminStudyActivity::class.java).putExtra("direct_mode", true))
                             }
+                        }
+                        if (lvl == 1) ChoiceCard(
+                            "Link Existing Subject (Live Mirror)",
+                            "Share a common subject (like Maths/Physics) across branches — edit once, updates everywhere!",
+                            icon = R.drawable.m_folder_outline,
+                        ) {
+                            showAddChoice = false
+                            linkSearch = ""
+                            val curSubs = current(data, path, 1)?.getAsJsonArray("subjects") ?: JsonArray()
+                            val pre = mutableSetOf<Int>()
+                            for (se in curSubs) {
+                                val so = se.asJsonObject
+                                if (Models.bool(so, "linked")) pre.add(Models.num(so, "id"))
+                            }
+                            linkSelectedIds = pre
+                            showLinkSubjectsDialog = true
                         }
                         ChoiceCard(
                             "Import from TXT (Upload / Paste)",
@@ -998,21 +1018,163 @@ class AdminContentActivity : BaseActivity() {
             )
         }
 
+        if (showLinkSubjectsDialog && lvl == 1 && path.isNotEmpty()) {
+            val targetBatchId = path[0]
+            val candidates = remember(data, targetBatchId) {
+                val out = mutableListOf<Triple<Int, String, String>>()
+                for (be in data) {
+                    val bo = be.asJsonObject
+                    val bid = Models.num(bo, "id")
+                    val bname = Models.str(bo, "name")
+                    if (bid == targetBatchId || bname.startsWith("__direct__")) continue
+                    val subs = bo.getAsJsonArray("subjects") ?: continue
+                    for (se in subs) {
+                        val so = se.asJsonObject
+                        if (Models.bool(so, "linked")) continue
+                        val sid = Models.num(so, "id")
+                        val sname = Models.str(so, "name")
+                        if (sid > 0 && sname.isNotEmpty()) out.add(Triple(sid, sname, bname))
+                    }
+                }
+                out
+            }
+            val filtered = remember(candidates, linkSearch) {
+                val q = linkSearch.trim().lowercase()
+                if (q.isEmpty()) candidates
+                else candidates.filter { it.second.lowercase().contains(q) || it.third.lowercase().contains(q) }
+            }
+            AlertDialog(
+                onDismissRequest = { if (!linkBusy) showLinkSubjectsDialog = false },
+                title = { Text("Link Subjects to Batch", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Select common subjects to mirror here. Any new video, PDF, or TXT update in the original subject will auto-appear here.",
+                            color = cs.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
+                        OutlinedTextField(
+                            value = linkSearch,
+                            onValueChange = { linkSearch = it },
+                            label = { Text("Search subject or branch") },
+                            singleLine = true,
+                            enabled = !linkBusy,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Column(
+                            Modifier
+                                .heightIn(max = 300.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (filtered.isEmpty()) {
+                                Text("No subjects found in other batches.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                            } else {
+                                filtered.forEach { (sid, sname, bname) ->
+                                    val checked = linkSelectedIds.contains(sid)
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (checked) cs.primary.copy(alpha = 0.14f) else cs.surfaceVariant.copy(alpha = 0.45f))
+                                            .clickable(enabled = !linkBusy) {
+                                                linkSelectedIds = if (checked) linkSelectedIds - sid else linkSelectedIds + sid
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(
+                                            checked = checked,
+                                            enabled = !linkBusy,
+                                            onCheckedChange = { c ->
+                                                linkSelectedIds = if (c) linkSelectedIds + sid else linkSelectedIds - sid
+                                            },
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(sname, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("from $bname", color = cs.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !linkBusy, onClick = { showLinkSubjectsDialog = false }) { Text("Cancel") }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !linkBusy,
+                        onClick = {
+                            linkBusy = true
+                            val ids = linkSelectedIds.toList()
+                            run(
+                                Api.Job { Api.linkSubjectsToBatch(targetBatchId, ids) },
+                                object : Api.Callback<JsonObject> {
+                                    override fun onSuccess(res: JsonObject) {
+                                        linkBusy = false
+                                        showLinkSubjectsDialog = false
+                                        Catalog.dirty = true
+                                        Catalog.load(null)
+                                        toast("Linked ${ids.size} subject(s)!")
+                                        load()
+                                    }
+                                    override fun onError(e: Api.ApiException) {
+                                        linkBusy = false
+                                        if (e.unauthorized) toLogin() else toast(e.message ?: "Could not save links.")
+                                    }
+                                },
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        if (linkBusy) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.onPrimary)
+                        } else {
+                            Text("Save (${linkSelectedIds.size})", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+            )
+        }
+
         deleteDialog?.let { (m, lecture) ->
             val dLvl = if (lecture) 3 else lvl
+            val isLinkedSub = !lecture && dLvl == 1 && Models.bool(m, "linked") && path.isNotEmpty()
             AlertDialog(
                 onDismissRequest = { deleteDialog = null },
-                title = { Text("Delete ${WORDS[dLvl]}?", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
-                text = { Text(if (lecture) "This lecture is deleted." else "Everything inside it is deleted too.") },
+                title = {
+                    Text(
+                        if (isLinkedSub) "Unlink subject?" else "Delete ${WORDS[dLvl]}?",
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Text(
+                        when {
+                            isLinkedSub -> "Removes this link from this batch only. The original subject and all its videos stay safe."
+                            lecture -> "This lecture is deleted."
+                            else -> "Everything inside it is deleted too."
+                        }
+                    )
+                },
                 dismissButton = { TextButton(onClick = { deleteDialog = null }) { Text("Cancel") } },
                 confirmButton = {
                     Button(
                         onClick = {
                             deleteDialog = null
-                            change(Api.Job { Api.deleteItem(KINDS[dLvl], Models.num(m, "id")); null }, "Deleted.")
+                            if (isLinkedSub) {
+                                change(Api.Job { Api.unlinkSubjectFromBatch(path[0], Models.num(m, "id")); null }, "Unlinked.")
+                            } else {
+                                change(Api.Job { Api.deleteItem(KINDS[dLvl], Models.num(m, "id")); null }, "Deleted.")
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-                    ) { Text("Delete") }
+                    ) { Text(if (isLinkedSub) "Unlink" else "Delete") }
                 },
             )
         }
