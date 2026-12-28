@@ -214,7 +214,7 @@ class AdminContentActivity : BaseActivity() {
                 } else {
                     txtContent = raw
                     txtFileName = uri.lastPathSegment?.substringAfterLast('/') ?: "selected.txt"
-                    val cnt = Regex("""(?i)video\s+name\s*:""").findAll(raw).count()
+                    val cnt = Regex("""(?i)(?:video|pdf)\s+name\s*:""").findAll(raw).count()
                     toast("Loaded $txtFileName (${if (cnt > 0) "$cnt videos" else "${raw.length} chars"})")
                 }
             } catch (e: Exception) {
@@ -534,7 +534,7 @@ class AdminContentActivity : BaseActivity() {
 
         if (showTxtImportDialog) {
             val detectedCount = remember(txtContent) {
-                Regex("""(?i)video\s+name\s*:""").findAll(txtContent).count()
+                Regex("""(?i)(?:video|pdf)\s+name\s*:""").findAll(txtContent).count()
             }
             AlertDialog(
                 onDismissRequest = { if (!txtBusy) showTxtImportDialog = false },
@@ -591,16 +591,49 @@ class AdminContentActivity : BaseActivity() {
                             shape = MaterialTheme.shapes.large,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Auto-route by TXT path", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("Save each video into its exact Subject/Unit folder", color = cs.onSurfaceVariant, fontSize = 11.5.sp)
+                        var pathMenuOpen by remember { mutableStateOf(false) }
+                        val curFolderLabel = curObj?.let { titleOf(it) }?.ifEmpty { "Current Folder" } ?: (catNames[selectedCat] ?: "Course Root")
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Path Selection Mode", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = cs.onSurfaceVariant)
+                            Box(Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    enabled = !txtBusy,
+                                    onClick = { pathMenuOpen = true },
+                                    shape = MaterialTheme.shapes.large,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        if (txtUsePath) "Automatic (From TXT Path)  ▾"
+                                        else "Custom (Save in: ${curFolderLabel.take(22)})  ▾",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = pathMenuOpen,
+                                    onDismissRequest = { pathMenuOpen = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text("Automatic (From TXT Path)", fontWeight = FontWeight.Bold)
+                                                Text("Auto-create Subject & Unit folders from TXT", fontSize = 11.5.sp, color = cs.onSurfaceVariant)
+                                            }
+                                        },
+                                        onClick = { txtUsePath = true; pathMenuOpen = false },
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text("Custom (Current Folder: ${curFolderLabel.take(24)})", fontWeight = FontWeight.Bold)
+                                                Text("Save/attach Videos & PDFs directly inside this folder by name", fontSize = 11.5.sp, color = cs.onSurfaceVariant)
+                                            }
+                                        },
+                                        onClick = { txtUsePath = false; pathMenuOpen = false },
+                                    )
+                                }
                             }
-                            Switch(checked = txtUsePath, onCheckedChange = { txtUsePath = it }, enabled = !txtBusy)
                         }
                         Row(
                             Modifier.fillMaxWidth(),
@@ -644,7 +677,8 @@ class AdminContentActivity : BaseActivity() {
                                         val unitN = Models.num(res, "units_created")
                                         Catalog.dirty = true
                                         Catalog.load(null)
-                                        toast("Imported! Added $addedN · Updated $updN · +$subN subjects · +$unitN units")
+                                        val pdfN = Models.num(res, "pdfs_attached")
+                                        toast("Done! Added $addedN · Updated $updN · PDFs $pdfN")
                                         load()
                                     }
                                     override fun onError(e: Api.ApiException) {
