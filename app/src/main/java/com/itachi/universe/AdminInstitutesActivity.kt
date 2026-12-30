@@ -31,12 +31,19 @@ import kotlinx.coroutines.delay
 
 class AdminInstitutesActivity : BaseActivity() {
     private var batches by mutableStateOf<List<JsonObject>>(emptyList())
+    private var customBatches by mutableStateOf<List<Pair<Int, String>>>(emptyList())
     private var sessions by mutableStateOf<List<JsonObject>>(emptyList())
     private var dirApps by mutableStateOf<List<JsonObject>>(emptyList())
     private var cacheStats by mutableStateOf<JsonObject?>(null)
     private var loading by mutableStateOf(true)
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
+
+    // Interactive Folder & Video Browser State
+    private var browsingBatch by mutableStateOf<JsonObject?>(null)
+    private var folderStack by mutableStateOf<List<Pair<String, String>>>(emptyList()) // (parentId, title)
+    private var folderItems by mutableStateOf<List<JsonObject>>(emptyList())
+    private var folderLoading by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,14 +72,24 @@ class AdminInstitutesActivity : BaseActivity() {
             val bObj = Api.adminInstituteBatches(forceRefresh)
             val sObj = Api.adminInstituteSessions()
             val cObj = try { Api.adminInstituteCacheStats() } catch (_: Exception) { JsonObject() }
+            val contentArr = try { Api.adminContent() } catch (_: Exception) { JsonArray() }
             val bList = (bObj.getAsJsonArray("batches") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
             val sList = (sObj.getAsJsonArray("sessions") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
-            Triple(bList, sList, cObj)
-        }, object : Api.Callback<Triple<List<JsonObject>, List<JsonObject>, JsonObject>> {
-            override fun onSuccess(r: Triple<List<JsonObject>, List<JsonObject>, JsonObject>) {
-                batches = r.first
-                sessions = r.second
-                cacheStats = r.third
+            val cbList = contentArr.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val o = el.asJsonObject
+                val id = Models.num(o, "id")
+                val nm = Models.str(o, "name")
+                if (id > 0 && nm.isNotEmpty() && !nm.startsWith("__direct__")) id to nm else null
+            }
+            listOf(bList, sList, cObj, cbList)
+        }, object : Api.Callback<List<Any>> {
+            @Suppress("UNCHECKED_CAST")
+            override fun onSuccess(r: List<Any>) {
+                batches = r[0] as List<JsonObject>
+                sessions = r[1] as List<JsonObject>
+                cacheStats = r[2] as JsonObject
+                customBatches = r[3] as List<Pair<Int, String>>
                 loading = false
             }
             override fun onError(e: Api.ApiException) {
@@ -83,13 +100,33 @@ class AdminInstitutesActivity : BaseActivity() {
         })
     }
 
+    private fun loadFolderItems(batch: JsonObject, parentId: String, refresh: Boolean = false) {
+        val sid = Models.num(batch, "session_id")
+        val cid = Models.str(batch, "course_id")
+        val fw = Models.str(batch, "folder_wise_course").ifEmpty { "1" }
+        folderLoading = true
+        run(Api.Job {
+            val res = Api.adminInstituteFolder(sid, cid, parentId, fw, refresh)
+            (res.getAsJsonArray("items") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+        }, object : Api.Callback<List<JsonObject>> {
+            override fun onSuccess(r: List<JsonObject>) {
+                folderItems = r
+                folderLoading = false
+            }
+            override fun onError(e: Api.ApiException) {
+                folderLoading = false
+                if (e.unauthorized) toLogin() else toast(e.message ?: "Could not load folder.")
+            }
+        })
+    }
+
     private fun searchDirectory(q: String) {
         run(Api.Job {
             val res = Api.adminInstituteDirectory(q)
             (res.getAsJsonArray("apps") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
         }, object : Api.Callback<List<JsonObject>> {
             override fun onSuccess(r: List<JsonObject>) { dirApps = r }
-            override fun onError(e: Api.ApiException) { /* ignore transient search errors */ }
+            override fun onError(e: Api.ApiException) {}
         })
     }
 
@@ -108,14 +145,32 @@ class AdminInstitutesActivity : BaseActivity() {
         })
     }
 
+    private fun doItemAction(doneMsg: String, job: Api.Job<Any?>) {
+        busy = true
+        run(job, object : Api.Callback<Any?> {
+            override fun onSuccess(r: Any?) {
+                busy = false
+                toast(doneMsg)
+                val b = browsingBatch
+                val curPid = folderStack.lastOrNull()?.first ?: "-1"
+                if (b != null) loadFolderItems(b, curPid, false)
+            }
+            override fun onError(e: Api.ApiException) {
+                busy = false
+                if (e.unauthorized) toLogin() else toast(e.message ?: "Action failed.")
+            }
+        })
+    }
+
     @Composable
     private fun Root(glassOn: Boolean) {
         val cs = MaterialTheme.colorScheme
-        var activeTab by remember { mutableStateOf(0) } // 0=Batches, 1=Institutes, 2=Cache&Sync
+        var activeTab by remember { mutableStateOf(0) }
         var batchQuery by remember { mutableStateOf("") }
         var dirQuery by remember { mutableStateOf("") }
         var editBatch by remember { mutableStateOf<JsonObject?>(null) }
-        var addInstitute by remember { mutableStateOf<Pair<String, String>?>(null) } // (name, apiUrl)
+        var editItem by remember { mutableStateOf<JsonObject?>(null) }
+        var addInstitute by remember { mutableStateOf<Pair<String, String>?>(null) }
 
         LaunchedEffect(activeTab, dirQuery) {
             if (activeTab == 1) {
@@ -124,6 +179,7 @@ class AdminInstitutesActivity : BaseActivity() {
             }
         }
 
+        val customBatchMap = remember(customBatches) { customBatches.toMap() }
         val filteredBatches = remember(batches, batchQuery) {
             val q = batchQuery.trim().lowercase()
             if (q.isEmpty()) batches
@@ -134,17 +190,182 @@ class AdminInstitutesActivity : BaseActivity() {
             }
         }
 
+        // ================= INLINE FOLDER & VIDEO BROWSER =================
+        browsingBatch?.let { curBatch ->
+            val sid = Models.num(curBatch, "session_id")
+            val cid = Models.str(curBatch, "course_id")
+            val curNode = folderStack.lastOrNull() ?: ("-1" to Models.str(curBatch, "name"))
+
+            Box(Modifier.fillMaxSize().background(cs.background)) {
+                ScreenScaffold(
+                    glassOn,
+                    if (folderStack.size > 1) folderStack[folderStack.size - 2].second else "Live Course Folders",
+                    curNode.second,
+                    {
+                        if (folderStack.size > 1) {
+                            val nextStack = folderStack.dropLast(1)
+                            folderStack = nextStack
+                            loadFolderItems(curBatch, nextStack.last().first, false)
+                        } else {
+                            browsingBatch = null
+                            folderStack = emptyList()
+                            folderItems = emptyList()
+                        }
+                    },
+                ) { pad ->
+                    LazyColumn(
+                        Modifier.fillMaxSize().imePadding(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 48.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item(key = "f_bar") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${folderItems.size} items in folder", color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                OutlinedButton(
+                                    onClick = { loadFolderItems(curBatch, curNode.first, true) },
+                                    enabled = !folderLoading && !busy,
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text("Force Refresh", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (folderLoading) {
+                            item(key = "f_load") {
+                                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = cs.primary)
+                                }
+                            }
+                        } else if (folderItems.isEmpty()) {
+                            item(key = "f_empty") {
+                                Text("No items in this folder.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+                            }
+                        } else {
+                            items(folderItems, key = { "it_${Models.str(it, "id")}_${Models.str(it, "type")}" }) { itObj ->
+                                val iid = Models.str(itObj, "id")
+                                val title = Models.str(itObj, "title")
+                                val origTitle = Models.str(itObj, "original_title")
+                                val type = Models.str(itObj, "type").uppercase()
+                                val hidden = Models.bool(itObj, "hidden")
+                                val ord = Models.num(itObj, "sort_order")
+                                val isFolder = type == "FOLDER"
+                                val shape = RoundedCornerShape(18.dp)
+
+                                Column(
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape)
+                                        .clickable(enabled = isFolder) {
+                                            if (isFolder) {
+                                                folderStack = folderStack + (iid to title)
+                                                loadFolderItems(curBatch, iid, false)
+                                            }
+                                        }
+                                        .padding(13.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            if (origTitle.isNotEmpty() && origTitle != title) {
+                                                Text("Original: $origTitle", color = cs.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
+                                            }
+                                            Text("$type • Order #$ord", color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        if (hidden) {
+                                            Surface(color = Color(0xFFEF4444).copy(alpha = 0.14f), shape = RoundedCornerShape(50)) {
+                                                Text("HIDDEN", color = Color(0xFFEF4444), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                            }
+                                        }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (isFolder) {
+                                            Button(
+                                                onClick = {
+                                                    folderStack = folderStack + (iid to title)
+                                                    loadFolderItems(curBatch, iid, false)
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            ) { Text("Open", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        }
+                                        OutlinedButton(
+                                            onClick = { editItem = itObj },
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(vertical = 6.dp),
+                                        ) { Text("Rename / Order", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        OutlinedButton(
+                                            onClick = {
+                                                doItemAction(if (hidden) "Item unhidden!" else "Item hidden!") {
+                                                    Api.adminSaveInstituteItemMeta(sid, cid, iid, Models.str(itObj, "custom_title"), !hidden, ord)
+                                                }
+                                            },
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        ) { Text(if (hidden) "Unhide" else "Hide", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Edit Folder/Video Item Dialog
+            editItem?.let { itObj ->
+                val iid = Models.str(itObj, "id")
+                val origTitle = Models.str(itObj, "original_title").ifEmpty { Models.str(itObj, "title") }
+                var customTitle by remember(itObj) { mutableStateOf(Models.str(itObj, "custom_title").ifEmpty { Models.str(itObj, "title") }) }
+                var sortStr by remember(itObj) { mutableStateOf("${Models.num(itObj, "sort_order")}") }
+                var hidden by remember(itObj) { mutableStateOf(Models.bool(itObj, "hidden")) }
+
+                AlertDialog(
+                    onDismissRequest = { editItem = null },
+                    title = { Text("Edit Folder / Video Item", fontWeight = FontWeight.ExtraBold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Original: $origTitle", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                            OutlinedTextField(value = customTitle, onValueChange = { customTitle = it }, label = { Text("Custom Title (Rename)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(
+                                value = sortStr, onValueChange = { sortStr = it.filter { ch -> ch.isDigit() || ch == '-' } },
+                                label = { Text("Sort Order") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Hide from students", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Switch(checked = hidden, onCheckedChange = { hidden = it })
+                            }
+                            TextButton(onClick = {
+                                editItem = null
+                                doItemAction("Reset to original!") { Api.adminResetInstituteItemMeta(sid, cid, iid) }
+                            }) { Text("Reset to Default", color = cs.error, fontSize = 12.sp) }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            val saveTitle = if (customTitle.trim() == origTitle) "" else customTitle.trim()
+                            val ord = sortStr.toIntOrNull() ?: 0
+                            editItem = null
+                            doItemAction("Item updated!") { Api.adminSaveInstituteItemMeta(sid, cid, iid, saveTitle, hidden, ord) }
+                        }) { Text("Save") }
+                    },
+                    dismissButton = { TextButton(onClick = { editItem = null }) { Text("Cancel") } },
+                )
+            }
+            return
+        }
+
+        // ================= MAIN LIVE INSTITUTES MANAGER =================
         Box(Modifier.fillMaxSize().background(cs.background)) {
             ScreenScaffold(glassOn, "AppX & Portal", "Live Institutes Manager", { finish() }) { pad ->
                 LazyColumn(
                     Modifier.fillMaxSize().imePadding(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp, end = 16.dp,
-                        top = pad.calculateTopPadding(), bottom = 48.dp,
-                    ),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 48.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Tab Switcher
                     item(key = "tabs") {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Batches (${batches.size})", "Institutes (${sessions.size})", "Sync & Cache").forEachIndexed { idx, lbl ->
@@ -168,22 +389,19 @@ class AdminInstitutesActivity : BaseActivity() {
                         }
                     }
 
-                    // Live DB Stats Strip
                     cacheStats?.let { st ->
                         item(key = "stats") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MiniStat("DB URLs", "${Models.num(st, "cached_videos")}", cs.primary, Modifier.weight(1f))
                                 MiniStat("Hits Saved", "${Models.num(st, "cache_hits_saved")}", Color(0xFF10B981), Modifier.weight(1f))
                                 MiniStat("Folders", "${Models.num(st, "cached_folders")}", Color(0xFF0EA5E9), Modifier.weight(1f))
-                                MiniStat("Live", "${Models.num(st, "live_now")}", Color(0xFFF59E0B), Modifier.weight(1f))
+                                MiniStat("Live/Upc", "${Models.num(st, "live_now")}/${Models.num(st, "upcoming_live")}", Color(0xFFF59E0B), Modifier.weight(1f))
                             }
                         }
                     }
 
                     if (error != null) {
-                        item(key = "err") {
-                            Text(error!!, color = cs.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        item(key = "err") { Text(error!!, color = cs.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                     }
 
                     if (loading && batches.isEmpty() && sessions.isEmpty()) {
@@ -194,7 +412,6 @@ class AdminInstitutesActivity : BaseActivity() {
                         }
                     }
 
-                    // ================= TAB 0: LIVE BATCHES CUSTOM CONTROLS =================
                     if (activeTab == 0) {
                         item(key = "batch_bar") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -211,26 +428,20 @@ class AdminInstitutesActivity : BaseActivity() {
                                     enabled = !loading && !busy,
                                     shape = RoundedCornerShape(14.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                                ) {
-                                    Text("Refresh", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
+                                ) { Text("Refresh", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                             }
                         }
 
                         if (filteredBatches.isEmpty() && !loading) {
                             item(key = "no_batches") {
-                                Text(
-                                    "No live batches found. Open the Institutes tab to add an AppX institute.",
-                                    color = cs.onSurfaceVariant,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(12.dp),
-                                )
+                                Text("No live batches found. Open the Institutes tab to add an AppX institute.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
                             }
                         }
 
                         items(filteredBatches, key = { "b_${Models.num(it, "session_id")}_${Models.str(it, "course_id")}" }) { b ->
                             val sid = Models.num(b, "session_id")
                             val cid = Models.str(b, "course_id")
+                            val pbid = Models.num(b, "parent_batch_id")
                             val name = Models.str(b, "name")
                             val origName = Models.str(b, "original_name")
                             val inst = Models.str(b, "institute_name")
@@ -262,26 +473,35 @@ class AdminInstitutesActivity : BaseActivity() {
                                 }
 
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (pbid > 0) InfoPill("Inside: ${customBatchMap[pbid] ?: "Batch #$pbid"}", strong = true)
                                     if (isNew) InfoPill("NEW", strong = true)
                                     if (price > 0) InfoPill("₹$price", strong = true)
                                     InfoPill(if (thumb.isNotEmpty()) "Custom Thumb ✓" else "No Thumb")
                                 }
 
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Button(
-                                        onClick = { editBatch = b },
+                                        onClick = {
+                                            browsingBatch = b
+                                            folderStack = listOf("-1" to name)
+                                            loadFolderItems(b, "-1", false)
+                                        },
                                         enabled = !busy,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(vertical = 8.dp),
-                                    ) {
-                                        Text("Edit / Thumb / Order", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
+                                    ) { Text("Folders & Videos", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                    OutlinedButton(
+                                        onClick = { editBatch = b },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    ) { Text("Edit", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                     OutlinedButton(
                                         onClick = {
                                             doAction(if (hidden) "Batch unhidden!" else "Batch hidden!") {
                                                 Api.adminSaveInstituteBatchMeta(
-                                                    sid, cid,
+                                                    sid, cid, pbid,
                                                     Models.str(b, "custom_name"),
                                                     thumb, cat, !hidden, sortOrder, price, isNew
                                                 )
@@ -289,23 +509,18 @@ class AdminInstitutesActivity : BaseActivity() {
                                         },
                                         enabled = !busy,
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                    ) {
-                                        Text(if (hidden) "Unhide" else "Hide", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    ) { Text(if (hidden) "Unhide" else "Hide", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
                     }
 
-                    // ================= TAB 1: INSTITUTES & DIRECTORY =================
                     if (activeTab == 1) {
                         item(key = "inst_hdr") {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Connected Sessions (${sessions.size})", color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-                                TextButton(onClick = { addInstitute = "Custom Institute" to "" }) {
-                                    Text("+ Custom URL", fontWeight = FontWeight.Bold)
-                                }
+                                TextButton(onClick = { addInstitute = "Custom Institute" to "" }) { Text("+ Custom URL", fontWeight = FontWeight.Bold) }
                             }
                         }
 
@@ -329,15 +544,11 @@ class AdminInstitutesActivity : BaseActivity() {
                                     onClick = { doAction(if (active) "Disabled" else "Enabled", true) { Api.adminInstituteToggleSession(sid) } },
                                     enabled = !busy,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Text(if (active) "ON" else "OFF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
+                                ) { Text(if (active) "ON" else "OFF", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 TextButton(
                                     onClick = { doAction("Session deleted", true) { Api.adminInstituteDeleteSession(sid) } },
                                     enabled = !busy,
-                                ) {
-                                    Text("Delete", color = cs.error, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
+                                ) { Text("Delete", color = cs.error, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             }
                         }
 
@@ -372,41 +583,30 @@ class AdminInstitutesActivity : BaseActivity() {
                         }
                     }
 
-                    // ================= TAB 2: SYNC & CACHE =================
                     if (activeTab == 2) {
                         item(key = "sync_tools") {
                             val shape = RoundedCornerShape(20.dp)
                             Column(Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("Live Sync & Database Cache", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(
-                                    "Video URLs & AppX folders are cached in PostgreSQL so students never lose folders on back and AppX traffic stays minimal.",
-                                    color = cs.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                )
+                                Text("Video URLs & AppX folders are cached in PostgreSQL so folders never disappear on back and scheduled live classes auto-update in IST.", color = cs.onSurfaceVariant, fontSize = 12.sp)
                                 Button(
-                                    onClick = { doAction("Live & Today sync started!") { Api.adminInstituteSyncNow() } },
+                                    onClick = { doAction("Live, scheduled & today sync started!") { Api.adminInstituteSyncNow() } },
                                     enabled = !busy,
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp),
-                                ) {
-                                    Text("Sync Live Classes & Today's New Now", fontWeight = FontWeight.Bold)
-                                }
+                                ) { Text("Sync Live & Scheduled Classes Now", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { doAction("Folder DB cache refreshed!", true) { Api.adminInstituteClearCache(false, true) } },
                                     enabled = !busy,
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp),
-                                ) {
-                                    Text("Clear Saved Folder Cache (Keep Video URLs)", fontWeight = FontWeight.Bold)
-                                }
+                                ) { Text("Clear Saved Folder Cache (Keep Video URLs)", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { doAction("All video & folder caches cleared!", true) { Api.adminInstituteClearCache(true, true) } },
                                     enabled = !busy,
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp),
-                                ) {
-                                    Text("Purge All DB Video + Folder Caches", color = cs.error, fontWeight = FontWeight.Bold)
-                                }
+                                ) { Text("Purge All DB Video + Folder Caches", color = cs.error, fontWeight = FontWeight.Bold) }
                             }
                         }
                     }
@@ -414,11 +614,12 @@ class AdminInstitutesActivity : BaseActivity() {
             }
         }
 
-        // ================= EDIT LIVE BATCH DIALOG =================
+        // ================= EDIT LIVE BATCH DIALOG (WITH CUSTOM BATCH PARENT PICKER) =================
         editBatch?.let { b ->
             val sid = Models.num(b, "session_id")
             val cid = Models.str(b, "course_id")
             val origName = Models.str(b, "original_name").ifEmpty { Models.str(b, "name") }
+            var parentBatchId by remember(b) { mutableStateOf(Models.num(b, "parent_batch_id")) }
             var customName by remember(b) { mutableStateOf(Models.str(b, "custom_name").ifEmpty { Models.str(b, "name") }) }
             var thumbUrl by remember(b) { mutableStateOf(Models.str(b, "thumb_url")) }
             var sortStr by remember(b) { mutableStateOf("${Models.num(b, "sort_order")}") }
@@ -435,6 +636,22 @@ class AdminInstitutesActivity : BaseActivity() {
                         Text("Original: $origName", color = cs.onSurfaceVariant, fontSize = 11.sp)
                         OutlinedTextField(value = customName, onValueChange = { customName = it }, label = { Text("Custom Name (Rename)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = thumbUrl, onValueChange = { thumbUrl = it }, label = { Text("Custom Thumbnail URL (Direct / Drive / TG)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                        Text("Put inside Custom Batch", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val opts = listOf(0 to "Top-Level (None)") + customBatches
+                            opts.forEach { (id, nm) ->
+                                val sel = parentBatchId == id
+                                Surface(
+                                    color = if (sel) cs.primary else cs.surfaceVariant,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { parentBatchId = id },
+                                ) {
+                                    Text(nm, color = if (sel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = sortStr, onValueChange = { sortStr = it.filter { ch -> ch.isDigit() || ch == '-' } },
@@ -473,9 +690,7 @@ class AdminInstitutesActivity : BaseActivity() {
                         TextButton(onClick = {
                             editBatch = null
                             doAction("Batch reset to default!") { Api.adminResetInstituteBatchMeta(sid, cid) }
-                        }) {
-                            Text("Reset to Default", color = cs.error, fontSize = 12.sp)
-                        }
+                        }) { Text("Reset to Default", color = cs.error, fontSize = 12.sp) }
                     }
                 },
                 confirmButton = {
@@ -485,13 +700,11 @@ class AdminInstitutesActivity : BaseActivity() {
                         val pr = priceStr.toIntOrNull() ?: 0
                         editBatch = null
                         doAction("Batch updated!") {
-                            Api.adminSaveInstituteBatchMeta(sid, cid, saveName, thumbUrl, category, hidden, ord, pr, isNew)
+                            Api.adminSaveInstituteBatchMeta(sid, cid, parentBatchId, saveName, thumbUrl, category, hidden, ord, pr, isNew)
                         }
                     }) { Text("Save") }
                 },
-                dismissButton = {
-                    TextButton(onClick = { editBatch = null }) { Text("Cancel") }
-                },
+                dismissButton = { TextButton(onClick = { editBatch = null }) { Text("Cancel") } },
             )
         }
 
@@ -499,7 +712,7 @@ class AdminInstitutesActivity : BaseActivity() {
         addInstitute?.let { (initName, initUrl) ->
             var instName by remember(initName) { mutableStateOf(initName) }
             var apiUrl by remember(initUrl) { mutableStateOf(initUrl) }
-            var mode by remember { mutableStateOf(0) } // 0=Password, 1=OTP, 2=Token
+            var mode by remember { mutableStateOf(0) }
             var email by remember { mutableStateOf("") }
             var pass by remember { mutableStateOf("") }
             var mobile by remember { mutableStateOf("") }
@@ -549,9 +762,7 @@ class AdminInstitutesActivity : BaseActivity() {
                         when (mode) {
                             0 -> {
                                 addInstitute = null
-                                doAction("Global institute connected!", true) {
-                                    Api.adminInstituteLoginPassword(instName, apiUrl, email, pass)
-                                }
+                                doAction("Global institute connected!", true) { Api.adminInstituteLoginPassword(instName, apiUrl, email, pass) }
                             }
                             1 -> {
                                 if (!otpSent) {
@@ -561,25 +772,17 @@ class AdminInstitutesActivity : BaseActivity() {
                                     })
                                 } else {
                                     addInstitute = null
-                                    doAction("Global institute connected!", true) {
-                                        Api.adminInstituteLoginOtpVerify(instName, apiUrl, mobile, otp)
-                                    }
+                                    doAction("Global institute connected!", true) { Api.adminInstituteLoginOtpVerify(instName, apiUrl, mobile, otp) }
                                 }
                             }
                             else -> {
                                 addInstitute = null
-                                doAction("Global institute connected!", true) {
-                                    Api.adminInstituteLoginToken(instName, apiUrl, userid, token)
-                                }
+                                doAction("Global institute connected!", true) { Api.adminInstituteLoginToken(instName, apiUrl, userid, token) }
                             }
                         }
-                    }) {
-                        Text(if (mode == 1 && !otpSent) "Send OTP" else "Connect")
-                    }
+                    }) { Text(if (mode == 1 && !otpSent) "Send OTP" else "Connect") }
                 },
-                dismissButton = {
-                    TextButton(onClick = { addInstitute = null }) { Text("Cancel") }
-                },
+                dismissButton = { TextButton(onClick = { addInstitute = null }) { Text("Cancel") } },
             )
         }
     }

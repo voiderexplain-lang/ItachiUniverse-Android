@@ -938,6 +938,7 @@ public final class Api {
     public static JsonObject adminSaveInstituteBatchMeta(
             int sessionId,
             String courseId,
+            int parentBatchId,
             String customName,
             String thumbUrl,
             String category,
@@ -949,6 +950,7 @@ public final class Api {
         JsonObject b = new JsonObject();
         b.addProperty("session_id", sessionId);
         b.addProperty("course_id", courseId == null ? "" : courseId);
+        b.addProperty("parent_batch_id", Math.max(0, parentBatchId));
         b.addProperty("custom_name", customName == null ? "" : customName.trim());
         b.addProperty("thumb_url", thumbUrl == null ? "" : thumbUrl.trim());
         b.addProperty("category", (category == null || category.trim().isEmpty()) ? "courses" : category.trim());
@@ -957,6 +959,51 @@ public final class Api {
         b.addProperty("price", Math.max(0, price));
         b.addProperty("is_new", isNew);
         return call("POST", "/admin/institutes/batch-meta", b, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteFolder(
+            int sessionId,
+            String courseId,
+            String parentId,
+            String fwHint,
+            boolean refresh
+    ) throws ApiException {
+        String cid = "", pid = "-1", fw = "";
+        try {
+            cid = URLEncoder.encode(courseId == null ? "" : courseId, "UTF-8");
+            pid = URLEncoder.encode((parentId == null || parentId.isEmpty()) ? "-1" : parentId, "UTF-8");
+            fw = URLEncoder.encode(fwHint == null ? "" : fwHint, "UTF-8");
+        } catch (Exception ignored) {}
+        String qs = "?session_id=" + sessionId + "&course_id=" + cid + "&parent_id=" + pid
+                + "&fw_hint=" + fw + "&refresh=" + (refresh ? "true" : "false");
+        return call("GET", "/admin/institutes/folder" + qs, null, 60).getAsJsonObject();
+    }
+
+    public static JsonObject adminSaveInstituteItemMeta(
+            int sessionId,
+            String courseId,
+            String itemId,
+            String customTitle,
+            boolean hidden,
+            int sortOrder
+    ) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("session_id", sessionId);
+        b.addProperty("course_id", courseId == null ? "" : courseId);
+        b.addProperty("item_id", itemId == null ? "" : itemId);
+        b.addProperty("custom_title", customTitle == null ? "" : customTitle.trim());
+        b.addProperty("hidden", hidden);
+        b.addProperty("sort_order", sortOrder);
+        return call("POST", "/admin/institutes/item-meta", b, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminResetInstituteItemMeta(int sessionId, String courseId, String itemId) throws ApiException {
+        String cid = "", iid = "";
+        try {
+            cid = URLEncoder.encode(courseId == null ? "" : courseId, "UTF-8");
+            iid = URLEncoder.encode(itemId == null ? "" : itemId, "UTF-8");
+        } catch (Exception ignored) {}
+        return call("DELETE", "/admin/institutes/item-meta?session_id=" + sessionId + "&course_id=" + cid + "&item_id=" + iid, null, 45).getAsJsonObject();
     }
 
     public static JsonObject adminResetInstituteBatchMeta(int sessionId, String courseId) throws ApiException {
