@@ -149,7 +149,13 @@ class AdminContentActivity : BaseActivity() {
             return prefix + parts.joinToString("  \u00B7  ")
         }
         return prefix + when (lvl) {
-            0 -> (when (Models.str(m, "visibility")) { "hidden" -> "HIDDEN  ·  "; "admin" -> "PRIVATE  ·  "; else -> "" }) + "${m.getAsJsonArray("subjects").size()} folders, ${lecturesIn(m)} files"
+            0 -> {
+                val bid = Models.num(m, "id")
+                val linkedHere = liveBatches.filter { parseParentIds(it).contains(bid) }
+                val totalFolders = m.getAsJsonArray("subjects").size() + linkedHere.size
+                val totalFiles = lecturesIn(m) + linkedHere.sumOf { Models.num(it, "extracted_count") }
+                (when (Models.str(m, "visibility")) { "hidden" -> "HIDDEN  ·  "; "admin" -> "PRIVATE  ·  "; else -> "" }) + "$totalFolders folders, $totalFiles files"
+            }
             1 -> (if (Models.bool(m, "linked")) "LINKED (${Models.str(m, "source_batch_name")})  ·  " else "") + "${m.getAsJsonArray("units").size()} units, ${lecturesIn(m)} files"
             else -> "${lecturesIn(m)} files"
         }
