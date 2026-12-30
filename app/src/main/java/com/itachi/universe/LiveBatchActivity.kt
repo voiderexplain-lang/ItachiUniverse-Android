@@ -39,6 +39,8 @@ class LiveBatchActivity : BaseActivity() {
     private var folderStack by mutableStateOf<List<Pair<String, String>>>(emptyList())
     private var itemsList by mutableStateOf<List<JsonObject>>(emptyList())
     private var loading by mutableStateOf(true)
+    private val treeCache = java.util.concurrent.ConcurrentHashMap<String, List<JsonObject>>()
+    private var treeLoaded = false
     private var busyPlayId by mutableStateOf<String?>(null)
     private val dlTick = DlTick()
 
@@ -72,12 +74,52 @@ class LiveBatchActivity : BaseActivity() {
         }
     }
 
+    private fun filterLiveItems(arr: JsonArray): List<JsonObject> {
+        return arr.mapNotNull { el ->
+            if (!el.isJsonObject) return@mapNotNull null
+            val o = el.asJsonObject
+            val t = Models.str(o, "type").uppercase()
+            val nm = Models.str(o, "title").trim().lowercase()
+            if (t == "FOLDER" && nm == "home") null else o
+        }
+    }
+
     private fun loadFolder(parentId: String, refresh: Boolean) {
+        if (!refresh) {
+            val hit = treeCache[parentId]
+            if (hit != null) {
+                itemsList = hit
+                loading = false
+                if (treeLoaded) return
+            }
+        }
         loading = true
         run(Api.Job {
+            if (refresh || !treeLoaded) {
+                if (refresh) {
+                    treeCache.clear()
+                    treeLoaded = false
+                }
+                try {
+                    val treeRes = Api.liveTree(sessionId, courseId, fwHint, refresh)
+                    if (treeRes.has("folders") && treeRes.get("folders").isJsonObject) {
+                        val fObj = treeRes.getAsJsonObject("folders")
+                        for ((pid, el) in fObj.entrySet()) {
+                            if (el.isJsonArray) {
+                                treeCache[pid] = filterLiveItems(el.asJsonArray)
+                            }
+                        }
+                        treeLoaded = true
+                        val treeHit = treeCache[parentId]
+                        if (treeHit != null) return@Job treeHit
+                    }
+                } catch (_: Exception) {}
+            }
             val res = Api.liveFolder(sessionId, courseId, parentId, if (parentId == "-1") fwHint else "", refresh)
             val arr = if (res.has("items") && res.get("items").isJsonArray) res.getAsJsonArray("items") else JsonArray()
-            arr.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+            val list = filterLiveItems(arr)
+            treeCache[parentId] = list
+            list
         }, object : Api.Callback<List<JsonObject>> {
             override fun onSuccess(r: List<JsonObject>) {
                 itemsList = r

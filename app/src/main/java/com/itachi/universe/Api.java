@@ -1247,6 +1247,18 @@ public final class Api {
         return call("GET", "/api/live/feed", null, 30).getAsJsonObject();
     }
 
+
+    public static JsonObject liveTree(int sessionId, String courseId, String fwHint, boolean refresh) throws ApiException {
+        String cid = "", fw = "";
+        try {
+            cid = URLEncoder.encode(courseId == null ? "" : courseId, "UTF-8");
+            fw = URLEncoder.encode(fwHint == null ? "" : fwHint, "UTF-8");
+        } catch (Exception ignored) {}
+        String qs = "?session_id=" + sessionId + "&course_id=" + cid
+                + "&fw_hint=" + fw + "&refresh=" + (refresh ? "true" : "false");
+        return call("GET", "/api/live/tree" + qs, null, 60).getAsJsonObject();
+    }
+
     public static JsonObject liveFolder(int sessionId, String courseId, String parentId, String fwHint, boolean refresh) throws ApiException {
         String cid = "", pid = "-1", fw = "";
         try {

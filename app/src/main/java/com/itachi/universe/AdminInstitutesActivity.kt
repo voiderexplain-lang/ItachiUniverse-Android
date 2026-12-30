@@ -153,7 +153,11 @@ class AdminInstitutesActivity : BaseActivity() {
         folderLoading = true
         run(Api.Job {
             val res = Api.adminInstituteFolder(sid, cid, parentId, fw, refresh)
-            (res.getAsJsonArray("items") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+            (res.getAsJsonArray("items") ?: JsonArray()).mapNotNull {
+                if (!it.isJsonObject) return@mapNotNull null
+                val o = it.asJsonObject
+                if (Models.str(o, "type").equals("FOLDER", ignoreCase = true) && Models.str(o, "title").trim().equals("home", ignoreCase = true)) null else o
+            }
         }, object : Api.Callback<List<JsonObject>> {
             override fun onSuccess(r: List<JsonObject>) {
                 folderItems = r
