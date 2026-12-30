@@ -59,6 +59,21 @@ class AdminInstitutesActivity : BaseActivity() {
         val dark = UI.dark(this)
         edgeToEdge(dark)
         val glassOn = LiquidFx.enabled(this)
+        val directSid = intent.getIntExtra("open_session_id", 0)
+        val directCid = intent.getStringExtra("open_course_id") ?: ""
+        val directName = intent.getStringExtra("open_course_name") ?: "Course"
+        val directFw = intent.getStringExtra("open_fw_hint") ?: "1"
+        if (directSid > 0 && directCid.isNotEmpty()) {
+            val b = JsonObject().apply {
+                addProperty("session_id", directSid)
+                addProperty("course_id", directCid)
+                addProperty("name", directName)
+                addProperty("folder_wise_course", directFw)
+            }
+            browsingBatch = b
+            folderStack = listOf("-1" to directName)
+            loadFolderItems(b, "-1", false)
+        }
         setContent {
             ItachiTheme(dark) { Root(glassOn) }
         }
@@ -264,6 +279,7 @@ class AdminInstitutesActivity : BaseActivity() {
         val cs = MaterialTheme.colorScheme
         var activeTab by remember { mutableStateOf(0) }
         var batchQuery by remember { mutableStateOf("") }
+        var batchFilter by remember { mutableStateOf(0) } // 0=All, 1=Extracted, 2=Not Extracted
         var dirQuery by remember { mutableStateOf("") }
         var editBatch by remember { mutableStateOf<JsonObject?>(null) }
         var editItem by remember { mutableStateOf<JsonObject?>(null) }
@@ -288,13 +304,19 @@ class AdminInstitutesActivity : BaseActivity() {
         }
 
         val customBatchMap = remember(customBatches) { customBatches.toMap() }
-        val filteredBatches = remember(batches, batchQuery) {
+        val filteredBatches = remember(batches, batchQuery, batchFilter) {
             val q = batchQuery.trim().lowercase()
-            if (q.isEmpty()) batches
-            else batches.filter {
-                Models.str(it, "name").lowercase().contains(q) ||
+            batches.filter {
+                val extOk = when (batchFilter) {
+                    1 -> Models.bool(it, "is_extracted") || Models.num(it, "extracted_count") > 0
+                    2 -> !Models.bool(it, "is_extracted") && Models.num(it, "extracted_count") == 0
+                    else -> true
+                }
+                val qOk = q.isEmpty() ||
+                    Models.str(it, "name").lowercase().contains(q) ||
                     Models.str(it, "original_name").lowercase().contains(q) ||
                     Models.str(it, "institute_name").lowercase().contains(q)
+                extOk && qOk
             }
         }
 
@@ -357,7 +379,9 @@ class AdminInstitutesActivity : BaseActivity() {
                                 val type = Models.str(itObj, "type").uppercase()
                                 val hidden = Models.bool(itObj, "hidden")
                                 val ord = Models.num(itObj, "sort_order")
+                                val extracted = Models.bool(itObj, "extracted")
                                 val isFolder = type == "FOLDER"
+                                val isVideo = type == "VIDEO" || type == "LIVE"
                                 val shape = RoundedCornerShape(18.dp)
 
                                 Column(
@@ -371,7 +395,7 @@ class AdminInstitutesActivity : BaseActivity() {
                                         .padding(13.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Column(Modifier.weight(1f)) {
                                             Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             if (origTitle.isNotEmpty() && origTitle != title) {
@@ -379,30 +403,77 @@ class AdminInstitutesActivity : BaseActivity() {
                                             }
                                             Text("$type • Order #$ord", color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                         }
+                                        if (isVideo) {
+                                            Surface(
+                                                color = if (extracted) Color(0xFF10B981).copy(alpha = 0.15f) else Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(50),
+                                            ) {
+                                                Text(
+                                                    if (extracted) "Extracted ✓" else "Not Extracted",
+                                                    color = if (extracted) Color(0xFF059669) else Color(0xFFD97706),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
                                         if (hidden) {
                                             Surface(color = Color(0xFFEF4444).copy(alpha = 0.14f), shape = RoundedCornerShape(50)) {
                                                 Text("HIDDEN", color = Color(0xFFEF4444), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                                             }
                                         }
                                     }
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (isFolder) {
                                             Button(
                                                 onClick = {
                                                     folderStack = folderStack + (iid to title)
                                                     loadFolderItems(curBatch, iid, false)
                                                 },
-                                                shape = RoundedCornerShape(12.dp),
+                                                shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             ) { Text("Open", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        } else if (isVideo && !extracted) {
+                                            Button(
+                                                onClick = {
+                                                    val fw = !itObj.has("folder_wise") || Models.bool(itObj, "folder_wise")
+                                                    val yt = Models.num(itObj, "yt_flag")
+                                                    doItemAction("Video extracted & encrypted!") {
+                                                        Api.adminInstituteExtractOneVideo(sid, cid, iid, origTitle.ifEmpty { title }, fw, yt)
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            ) { Text("Extract", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                         }
+                                        OutlinedButton(
+                                            onClick = {
+                                                doItemAction("Moved up") {
+                                                    Api.adminSaveInstituteItemMeta(sid, cid, iid, Models.str(itObj, "custom_title"), hidden, ord - 1)
+                                                }
+                                            },
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+                                        ) { Text("↑", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
+                                        OutlinedButton(
+                                            onClick = {
+                                                doItemAction("Moved down") {
+                                                    Api.adminSaveInstituteItemMeta(sid, cid, iid, Models.str(itObj, "custom_title"), hidden, ord + 1)
+                                                }
+                                            },
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+                                        ) { Text("↓", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
                                         OutlinedButton(
                                             onClick = { editItem = itObj },
                                             enabled = !busy,
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f),
                                             contentPadding = PaddingValues(vertical = 6.dp),
-                                        ) { Text("Rename / Order", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        ) { Text("Edit", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                         OutlinedButton(
                                             onClick = {
                                                 doItemAction(if (hidden) "Item unhidden!" else "Item hidden!") {
@@ -410,8 +481,8 @@ class AdminInstitutesActivity : BaseActivity() {
                                                 }
                                             },
                                             enabled = !busy,
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                         ) { Text(if (hidden) "Unhide" else "Hide", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                     }
                                 }
@@ -578,6 +649,29 @@ class AdminInstitutesActivity : BaseActivity() {
                             }
                         }
 
+                        item(key = "batch_filter_chips") {
+                            val extCount = batches.count { Models.bool(it, "is_extracted") || Models.num(it, "extracted_count") > 0 }
+                            val notExtCount = batches.size - extCount
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("All (${batches.size})", "Extracted ($extCount)", "Not Extracted ($notExtCount)").forEachIndexed { idx, lbl ->
+                                    val sel = batchFilter == idx
+                                    Surface(
+                                        color = if (sel) cs.primary else cs.surfaceVariant.copy(alpha = 0.6f),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { batchFilter = idx },
+                                    ) {
+                                        Text(
+                                            lbl,
+                                            color = if (sel) Color.White else cs.onSurface,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (filteredBatches.isEmpty() && !loading) {
                             item(key = "no_batches") {
                                 Text("No live batches found. Open the Institutes tab to add an AppX institute.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
@@ -618,11 +712,29 @@ class AdminInstitutesActivity : BaseActivity() {
                                     }
                                 }
 
-                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val extCnt = Models.num(b, "extracted_count")
+                                val usingDefThumb = Models.bool(b, "using_default_thumb")
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(
+                                        color = if (extCnt > 0) Color(0xFF10B981).copy(alpha = 0.15f) else Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(50),
+                                    ) {
+                                        Text(
+                                            if (extCnt > 0) "Extracted ($extCnt videos)" else "Not Extracted",
+                                            color = if (extCnt > 0) Color(0xFF059669) else Color(0xFFD97706),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        )
+                                    }
                                     if (pbid > 0) InfoPill("Inside: ${customBatchMap[pbid] ?: "Batch #$pbid"}", strong = true)
                                     if (isNew) InfoPill("NEW", strong = true)
                                     if (price > 0) InfoPill("₹$price", strong = true)
-                                    InfoPill(if (thumb.isNotEmpty()) "Custom Thumb ✓" else "No Thumb")
+                                    InfoPill(when {
+                                        thumb.isNotEmpty() -> "Custom Thumb ✓"
+                                        usingDefThumb -> "Default Thumb ✓"
+                                        else -> "No Thumb"
+                                    })
                                 }
 
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

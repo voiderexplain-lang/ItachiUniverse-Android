@@ -1136,6 +1136,25 @@ public final class Api {
         return call("POST", "/admin/institutes/extract/start", b, 45).getAsJsonObject();
     }
 
+
+    public static JsonObject adminInstituteExtractOneVideo(
+            int sessionId,
+            String courseId,
+            String itemId,
+            String title,
+            boolean folderWise,
+            int ytFlag
+    ) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("session_id", sessionId);
+        b.addProperty("course_id", courseId == null ? "" : courseId.trim());
+        b.addProperty("item_id", itemId == null ? "" : itemId.trim());
+        b.addProperty("title", title == null ? "" : title.trim());
+        b.addProperty("folder_wise", folderWise);
+        b.addProperty("yt_flag", ytFlag);
+        return call("POST", "/admin/institutes/video/extract-one", b, 60).getAsJsonObject();
+    }
+
     public static JsonObject adminInstituteExtractStatus(String jobId) throws ApiException {
         String jid = "";
         try { jid = URLEncoder.encode(jobId == null ? "" : jobId.trim(), "UTF-8"); } catch (Exception ignored) {}

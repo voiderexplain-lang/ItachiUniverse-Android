@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,6 +42,7 @@ class AdminContentActivity : BaseActivity() {
     }
 
     private var data by mutableStateOf(JsonArray())
+    private var liveBatches by mutableStateOf<List<JsonObject>>(emptyList())
     private var path by mutableStateOf<List<Int>>(emptyList())
     private var unitGroupPath by mutableStateOf<List<String>>(emptyList())
     private var selectedCat by mutableStateOf<String?>(null)
@@ -141,13 +143,22 @@ class AdminContentActivity : BaseActivity() {
     private fun load() {
         loading = true
         error = null
-        run(Api.Job<JsonArray> { Api.adminContent() }, object : Api.Callback<JsonArray> {
-            override fun onSuccess(d: JsonArray) {
+        run(Api.Job<Pair<JsonArray, List<JsonObject>>> {
+            val d = Api.adminContent()
+            val lb = try {
+                val obj = Api.adminInstituteBatches(false)
+                (obj.getAsJsonArray("batches") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+            } catch (_: Exception) { emptyList() }
+            d to lb
+        }, object : Api.Callback<Pair<JsonArray, List<JsonObject>>> {
+            override fun onSuccess(res: Pair<JsonArray, List<JsonObject>>) {
+                val d = res.first
                 var p = path
                 if (p.size >= 1 && findObj(d, p[0]) == null) p = emptyList()
                 if (p.size >= 2 && current(d, p, 2) == null) p = p.take(1)
                 if (p.size >= 3 && current(d, p, 3) == null) p = p.take(2)
                 data = d
+                liveBatches = res.second
                 path = p
                 loading = false
             }
@@ -228,6 +239,8 @@ class AdminContentActivity : BaseActivity() {
         var syncTopics by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
         var syncBusy by remember { mutableStateOf(false) }
         var deleteDialog by remember { mutableStateOf<Pair<JsonObject, Boolean>?>(null) }
+        var editLiveBatch by remember { mutableStateOf<JsonObject?>(null) }
+        var deleteLiveBatch by remember { mutableStateOf<JsonObject?>(null) }
 
         BackHandler { goUp() }
 
@@ -251,6 +264,30 @@ class AdminContentActivity : BaseActivity() {
                 } else emptyList()
             } else {
                 lecturesHere(data, path)
+            }
+        }
+        val extractedLiveHere = remember(liveBatches, lvl, selectedCat, path) {
+            when {
+                lvl == 0 && selectedCat != null -> liveBatches.filter {
+                    val cat = Models.str(it, "category").ifEmpty { "courses" }
+                    val pbid = Models.num(it, "parent_batch_id")
+                    val ext = Models.bool(it, "is_extracted") || Models.num(it, "extracted_count") > 0
+                    ext && pbid <= 0 && cat.equals(selectedCat, ignoreCase = true)
+                }
+                lvl == 1 && path.isNotEmpty() -> {
+                    val curBid = path[0]
+                    liveBatches.filter { Models.num(it, "parent_batch_id") == curBid }
+                }
+                else -> emptyList()
+            }
+        }
+        val customBatchesForPicker = remember(data) {
+            data.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val o = el.asJsonObject
+                val id = Models.num(o, "id")
+                val nm = Models.str(o, "name")
+                if (id > 0 && nm.isNotEmpty() && !nm.startsWith("__direct__")) id to nm else null
             }
         }
 
@@ -278,7 +315,7 @@ class AdminContentActivity : BaseActivity() {
                                 TextButton(onClick = { load() }) { Text("Try again") }
                             }
                         }
-                    } else if (folderItems.isEmpty() && lectureItems.isEmpty()) {
+                    } else if (folderItems.isEmpty() && lectureItems.isEmpty() && extractedLiveHere.isEmpty()) {
                         item(key = "empty") {
                             Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
                                 Text(
@@ -299,7 +336,9 @@ class AdminContentActivity : BaseActivity() {
                                 "pyq" to "PYQ Bank",
                             )
                             items(catOrder, key = { "cat_${it.first}" }) { (ck, cl) ->
-                                val cnt = rawFolderItems.count { !Models.str(it, "name").startsWith("__direct__") && Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
+                                val customCnt = rawFolderItems.count { !Models.str(it, "name").startsWith("__direct__") && Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
+                                val extCnt = liveBatches.count { (Models.bool(it, "is_extracted") || Models.num(it, "extracted_count") > 0) && Models.num(it, "parent_batch_id") <= 0 && Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
+                                val cnt = customCnt + extCnt
                                 val shape = RoundedCornerShape(22.dp)
                                 Row(
                                     Modifier.fillMaxWidth().cardSurface(shape)
@@ -411,7 +450,124 @@ class AdminContentActivity : BaseActivity() {
                             )
                         }
                         }
-                        if (!(lvl == 2 && unitGroupPath.isNotEmpty())) items(lectureItems, key = { "l-${Models.num(it, "id")}" }) { m ->
+                        if (extractedLiveHere.isNotEmpty()) {
+                            item(key = "ext_live_hdr") {
+                                Text(
+                                    if (lvl == 1) "Linked AppX Batches (${extractedLiveHere.size})" else "Extracted Batches (${extractedLiveHere.size})",
+                                    color = cs.primary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                                )
+                            }
+                            items(extractedLiveHere, key = { "extlb_${Models.num(it, "session_id")}_${Models.str(it, "course_id")}" }) { lb ->
+                                val sid = Models.num(lb, "session_id")
+                                val cid = Models.str(lb, "course_id")
+                                val pbid = Models.num(lb, "parent_batch_id")
+                                val nm = Models.str(lb, "name")
+                                val inst = Models.str(lb, "institute_name")
+                                val extCnt = Models.num(lb, "extracted_count")
+                                val ord = Models.num(lb, "sort_order")
+                                val hidden = Models.bool(lb, "hidden")
+                                val isNew = Models.bool(lb, "is_new")
+                                val price = Models.num(lb, "price")
+                                val cat = Models.str(lb, "category").ifEmpty { "courses" }
+                                val thumb = Models.str(lb, "thumb_url")
+                                val fw = Models.str(lb, "folder_wise_course").ifEmpty { "1" }
+                                val shape = RoundedCornerShape(22.dp)
+
+                                Column(
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(nm, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text("$inst • Order #$ord" + (if (price > 0) " • ₹$price" else ""), color = cs.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Surface(
+                                            color = if (extCnt > 0) Color(0xFF10B981).copy(alpha = 0.15f) else Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(50),
+                                        ) {
+                                            Text(
+                                                if (extCnt > 0) "Extracted ($extCnt)" else "Live",
+                                                color = if (extCnt > 0) Color(0xFF059669) else Color(0xFFD97706),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                        if (hidden) {
+                                            Surface(color = Color(0xFFEF4444).copy(alpha = 0.14f), shape = RoundedCornerShape(50)) {
+                                                Text("HIDDEN", color = Color(0xFFEF4444), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+                                            }
+                                        }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Button(
+                                            onClick = {
+                                                startActivity(
+                                                    Intent(this@AdminContentActivity, AdminInstitutesActivity::class.java)
+                                                        .putExtra("open_session_id", sid)
+                                                        .putExtra("open_course_id", cid)
+                                                        .putExtra("open_course_name", nm)
+                                                        .putExtra("open_fw_hint", fw)
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(vertical = 7.dp),
+                                        ) { Text("Folders & Videos", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        OutlinedButton(
+                                            onClick = {
+                                                change(Api.Job {
+                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbid, Models.str(lb, "custom_name"), thumb, cat, hidden, ord - 1, price, isNew)
+                                                    null
+                                                }, "Moved up")
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                                        ) { Text("↑", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
+                                        OutlinedButton(
+                                            onClick = {
+                                                change(Api.Job {
+                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbid, Models.str(lb, "custom_name"), thumb, cat, hidden, ord + 1, price, isNew)
+                                                    null
+                                                }, "Moved down")
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                                        ) { Text("↓", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(
+                                            onClick = { editLiveBatch = lb },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(vertical = 7.dp),
+                                        ) { Text("Edit", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        OutlinedButton(
+                                            onClick = {
+                                                change(Api.Job {
+                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbid, Models.str(lb, "custom_name"), thumb, cat, !hidden, ord, price, isNew)
+                                                    null
+                                                }, if (hidden) "Unhidden!" else "Hidden!")
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(vertical = 7.dp),
+                                        ) { Text(if (hidden) "Unhide" else "Hide", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        OutlinedButton(
+                                            onClick = { deleteLiveBatch = lb },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(vertical = 7.dp),
+                                        ) { Text("Delete", color = cs.error, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                    }
+                                }
+                            }
+                        }
+                                                if (!(lvl == 2 && unitGroupPath.isNotEmpty())) items(lectureItems, key = { "l-${Models.num(it, "id")}" }) { m ->
                             ContentCard(
                                 m = m,
                                 lecture = true,
@@ -1248,6 +1404,114 @@ class AdminContentActivity : BaseActivity() {
                             Text("Save (${linkSelectedIds.size})", fontWeight = FontWeight.Bold)
                         }
                     }
+                },
+            )
+        }
+
+        editLiveBatch?.let { b ->
+            val sid = Models.num(b, "session_id")
+            val cid = Models.str(b, "course_id")
+            val origName = Models.str(b, "original_name").ifEmpty { Models.str(b, "name") }
+            var parentBatchId by remember(b) { mutableStateOf(Models.num(b, "parent_batch_id")) }
+            var customName by remember(b) { mutableStateOf(Models.str(b, "custom_name").ifEmpty { Models.str(b, "name") }) }
+            var thumbUrl by remember(b) { mutableStateOf(Models.str(b, "thumb_url")) }
+            var sortStr by remember(b) { mutableStateOf("${Models.num(b, "sort_order")}") }
+            var priceStr by remember(b) { mutableStateOf("${Models.num(b, "price")}") }
+            var category by remember(b) { mutableStateOf(Models.str(b, "category").ifEmpty { "courses" }) }
+            var hidden by remember(b) { mutableStateOf(Models.bool(b, "hidden")) }
+            var isNew by remember(b) { mutableStateOf(Models.bool(b, "is_new")) }
+
+            AlertDialog(
+                onDismissRequest = { editLiveBatch = null },
+                title = { Text("Edit Extracted Batch", fontWeight = FontWeight.ExtraBold) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Original: $origName", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                        OutlinedTextField(value = customName, onValueChange = { customName = it }, label = { Text("Custom Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = thumbUrl, onValueChange = { thumbUrl = it }, label = { Text("Thumbnail URL (blank = Default Thumb)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text("Put inside Custom Batch", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val opts = listOf(0 to "Top-Level") + customBatchesForPicker
+                            opts.forEach { (id, nm) ->
+                                val sel = parentBatchId == id
+                                Surface(
+                                    color = if (sel) cs.primary else cs.surfaceVariant,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { parentBatchId = id },
+                                ) {
+                                    Text(nm, color = if (sel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = sortStr, onValueChange = { sortStr = it.filter { ch -> ch.isDigit() || ch == '-' } },
+                                label = { Text("Order") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = priceStr, onValueChange = { priceStr = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Price (₹)") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("courses", "live", "tests", "syllabus", "notice", "study_material").forEach { cat ->
+                                val sel = category == cat
+                                Surface(
+                                    color = if (sel) cs.primary else cs.surfaceVariant,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { category = cat },
+                                ) {
+                                    Text(cat, color = if (sel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Hide from students", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Switch(checked = hidden, onCheckedChange = { hidden = it })
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Show NEW badge", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Switch(checked = isNew, onCheckedChange = { isNew = it })
+                        }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { editLiveBatch = null }) { Text("Cancel") } },
+                confirmButton = {
+                    Button(onClick = {
+                        val saveName = if (customName.trim() == origName) "" else customName.trim()
+                        val ord = sortStr.toIntOrNull() ?: 0
+                        val pr = priceStr.toIntOrNull() ?: 0
+                        editLiveBatch = null
+                        change(Api.Job {
+                            Api.adminSaveInstituteBatchMeta(sid, cid, parentBatchId, saveName, thumbUrl, category, hidden, ord, pr, isNew)
+                            null
+                        }, "Batch updated!")
+                    }) { Text("Save") }
+                },
+            )
+        }
+
+        deleteLiveBatch?.let { b ->
+            val sid = Models.num(b, "session_id")
+            val cid = Models.str(b, "course_id")
+            val bname = Models.str(b, "name")
+            AlertDialog(
+                onDismissRequest = { deleteLiveBatch = null },
+                title = { Text("Delete extracted batch?", fontWeight = FontWeight.ExtraBold) },
+                text = { Text("'$bname' and its cached video URLs/folders will be removed.") },
+                dismissButton = { TextButton(onClick = { deleteLiveBatch = null }) { Text("Cancel") } },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            deleteLiveBatch = null
+                            change(Api.Job { Api.adminInstituteDeleteBatch(sid, cid); null }, "Batch deleted!")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = Color.White),
+                    ) { Text("Delete") }
                 },
             )
         }
