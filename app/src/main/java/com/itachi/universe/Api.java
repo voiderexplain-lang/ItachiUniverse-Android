@@ -1237,6 +1237,56 @@ public final class Api {
         return call("POST", "/admin/institutes/appx/login/token", b, 60).getAsJsonObject();
     }
 
+
+    // ---------- student/admin live batches & feed ----------
+    public static JsonObject liveBatches(boolean refresh) throws ApiException {
+        return call("GET", "/api/batches/live?refresh=" + (refresh ? "true" : "false"), null, 60).getAsJsonObject();
+    }
+
+    public static JsonObject liveFeed() throws ApiException {
+        return call("GET", "/api/live/feed", null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject liveFolder(int sessionId, String courseId, String parentId, String fwHint, boolean refresh) throws ApiException {
+        String cid = "", pid = "-1", fw = "";
+        try {
+            cid = URLEncoder.encode(courseId == null ? "" : courseId, "UTF-8");
+            pid = URLEncoder.encode((parentId == null || parentId.isEmpty()) ? "-1" : parentId, "UTF-8");
+            fw = URLEncoder.encode(fwHint == null ? "" : fwHint, "UTF-8");
+        } catch (Exception ignored) {}
+        String qs = "?session_id=" + sessionId + "&course_id=" + cid + "&parent_id=" + pid
+                + "&fw_hint=" + fw + "&refresh=" + (refresh ? "true" : "false");
+        return call("GET", "/api/live/folder" + qs, null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject liveVideo(int sessionId, String courseId, String itemId, String title, boolean folderWise, int ytFlag) throws ApiException {
+        String cid = "", iid = "", ttl = "";
+        try {
+            cid = URLEncoder.encode(courseId == null ? "" : courseId, "UTF-8");
+            iid = URLEncoder.encode(itemId == null ? "" : itemId, "UTF-8");
+            ttl = URLEncoder.encode(title == null ? "" : title, "UTF-8");
+        } catch (Exception ignored) {}
+        String qs = "?session_id=" + sessionId + "&course_id=" + cid + "&item_id=" + iid
+                + "&title=" + ttl + "&folder_wise=" + (folderWise ? "true" : "false") + "&yt_flag=" + ytFlag;
+        return call("GET", "/api/live/video" + qs, null, 60).getAsJsonObject();
+    }
+
+    public static String livePdfUrl(int sessionId, String courseId, String itemId, String title, boolean folderWise) {
+        String cid = "", iid = "", ttl = "", tok = "", dev = "";
+        try {
+            cid = URLEncoder.encode(courseId == null ? "" : courseId, "UTF-8");
+            iid = URLEncoder.encode(itemId == null ? "" : itemId, "UTF-8");
+            ttl = URLEncoder.encode(title == null ? "document" : title, "UTF-8");
+            String rawTok = premiumToken != null ? premiumToken : (adminToken != null ? adminToken : "");
+            tok = URLEncoder.encode(rawTok, "UTF-8");
+            dev = appCtx != null ? URLEncoder.encode(DeviceId.get(appCtx), "UTF-8") : "";
+        } catch (Exception ignored) {}
+        return baseUrl + "/api/live/pdf?session_id=" + sessionId + "&course_id=" + cid + "&item_id=" + iid
+                + "&title=" + ttl + "&folder_wise=" + (folderWise ? "true" : "false")
+                + (tok.isEmpty() ? "" : "&token=" + tok)
+                + (dev.isEmpty() ? "" : "&device_id=" + dev);
+    }
+
     // ---------- plumbing ----------
     private static JsonElement call(String method, String path, JsonObject body) throws ApiException {
         return call(method, path, body, 60);

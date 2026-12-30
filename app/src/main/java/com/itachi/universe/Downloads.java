@@ -514,19 +514,51 @@ public final class Downloads {
                 Models.PlaySource src = Api.playSource(id, "video");
                 if (MediaLinks.youtubeId(src.url) != null) {
                     boolean downloaded = false;
-                    // 1) Fast direct progressive MP4 from backend extractor (avoids on-device yt-dlp format errors)
+                    // 1) Try backend extractor: downloadUrl (MP4 or HLS), then muxed/HLS stream options
+                    java.util.List<String> candidates = new java.util.ArrayList<>();
                     try {
                         Models.StreamBundle bundle = Api.playStreams(id, false);
-                        if (bundle != null && bundle.downloadUrl != null && !bundle.downloadUrl.isEmpty()
-                                && !bundle.downloadUrl.toLowerCase().contains(".m3u8")) {
-                            downloadDirectHttp(c, id, bundle.downloadUrl, java.util.Collections.emptyMap(), cancel);
-                            downloaded = true;
+                        if (bundle != null) {
+                            if (bundle.downloadUrl != null && !bundle.downloadUrl.trim().isEmpty()) {
+                                candidates.add(bundle.downloadUrl.trim());
+                            }
+                            if (bundle.streams != null) {
+                                // Prefer muxed MP4 first, then HLS (.m3u8), then any other playable stream
+                                for (Models.StreamOption opt : bundle.streams) {
+                                    if (opt != null && opt.url != null && !opt.url.trim().isEmpty()
+                                            && ("muxed".equalsIgnoreCase(opt.kind) || "mp4".equalsIgnoreCase(opt.kind))) {
+                                        if (!candidates.contains(opt.url.trim())) candidates.add(opt.url.trim());
+                                    }
+                                }
+                                for (Models.StreamOption opt : bundle.streams) {
+                                    if (opt != null && opt.url != null && !opt.url.trim().isEmpty()
+                                            && ("hls".equalsIgnoreCase(opt.kind) || opt.url.toLowerCase(java.util.Locale.US).contains(".m3u8"))) {
+                                        if (!candidates.contains(opt.url.trim())) candidates.add(opt.url.trim());
+                                    }
+                                }
+                                for (Models.StreamOption opt : bundle.streams) {
+                                    if (opt != null && opt.url != null && !opt.url.trim().isEmpty()) {
+                                        if (!candidates.contains(opt.url.trim())) candidates.add(opt.url.trim());
+                                    }
+                                }
+                            }
+                            if (bundle.url != null && !bundle.url.trim().isEmpty() && !candidates.contains(bundle.url.trim())) {
+                                candidates.add(bundle.url.trim());
+                            }
                         }
-                    } catch (Exception ignored) {
+                    } catch (Exception ignored) {}
+
+                    for (String candUrl : candidates) {
                         if (cancel.get()) throw new IOException("cancelled");
-                        part(c, id).delete();
+                        try {
+                            downloadDirectHttp(c, id, candUrl, java.util.Collections.emptyMap(), cancel);
+                            downloaded = true;
+                            break;
+                        } catch (Exception ignored) {
+                            if (cancel.get()) throw new IOException("cancelled");
+                            part(c, id).delete();
+                        }
                     }
-                    // 2) Fallback to updated on-device yt-dlp with flexible format selectors
                     if (!downloaded) {
                         downloadYoutube(c, id, src.url, cancel);
                     }
@@ -558,6 +590,99 @@ public final class Downloads {
                 ping();
             }
             if (error != null && onFail != null) { final String m = error; main.post(() -> onFail.accept(m)); }
+        });
+    }
+
+    public static int liveVaultId(int sessionId, String courseId, String itemId) {
+        String key = "live:" + sessionId + ":" + (courseId == null ? "" : courseId) + ":" + (itemId == null ? "" : itemId);
+        return (key.hashCode() & 0x1FFFFFFF) | 0x20000000;
+    }
+
+    /** Downloads any AppX / Live Institute video (MP4 or HLS .m3u8) into the private offline vault. */
+    public static void startLiveVideo(
+            Context ctx,
+            int sessionId,
+            String courseId,
+            String itemId,
+            String title,
+            String subtitle,
+            boolean folderWise,
+            int ytFlag,
+            java.util.function.Consumer<String> onFail
+    ) {
+        final Context c = ctx.getApplicationContext();
+        final int id = liveVaultId(sessionId, courseId, itemId);
+        if (progress.containsKey(id) || has(c, id)) return;
+        final AtomicBoolean cancel = new AtomicBoolean(false);
+        cancels.put(id, cancel);
+        activeMeta.put(id, new String[]{title == null ? "Video" : title, subtitle == null ? "Live Batch" : subtitle});
+        progress.put(id, 0);
+        ping();
+        ContextCompat.startForegroundService(c, new Intent(c, DownloadService.class));
+
+        dlQueue.execute(() -> {
+            String error = null;
+            try {
+                JsonObject res = Api.liveVideo(sessionId, courseId, itemId, title, folderWise, ytFlag);
+                JsonArray arr = (res != null && res.has("streams") && res.get("streams").isJsonArray())
+                        ? res.getAsJsonArray("streams") : new JsonArray();
+                java.util.List<String> urls = new java.util.ArrayList<>();
+                // Prefer direct MP4/non-HLS first, then HLS (.m3u8), skipping raw youtube watch URLs
+                for (JsonElement el : arr) {
+                    if (!el.isJsonObject()) continue;
+                    String u = Models.str(el.getAsJsonObject(), "url");
+                    if (u.startsWith("http") && MediaLinks.youtubeId(u) == null && !u.toLowerCase(java.util.Locale.US).contains(".m3u8")) {
+                        if (!urls.contains(u)) urls.add(u);
+                    }
+                }
+                for (JsonElement el : arr) {
+                    if (!el.isJsonObject()) continue;
+                    String u = Models.str(el.getAsJsonObject(), "url");
+                    if (u.startsWith("http") && MediaLinks.youtubeId(u) == null && u.toLowerCase(java.util.Locale.US).contains(".m3u8")) {
+                        if (!urls.contains(u)) urls.add(u);
+                    }
+                }
+                if (urls.isEmpty()) {
+                    throw new IOException("No downloadable video stream found for this lecture.");
+                }
+                boolean ok = false;
+                Exception lastEx = null;
+                for (String u : urls) {
+                    if (cancel.get()) throw new IOException("cancelled");
+                    try {
+                        downloadDirectHttp(c, id, u, java.util.Collections.emptyMap(), cancel);
+                        ok = true;
+                        break;
+                    } catch (Exception ex) {
+                        if (cancel.get()) throw new IOException("cancelled");
+                        part(c, id).delete();
+                        lastEx = ex;
+                    }
+                }
+                if (!ok) {
+                    throw lastEx != null ? lastEx : new IOException("Download failed.");
+                }
+                Item it = new Item();
+                it.id = id;
+                it.title = title == null ? "Video" : title;
+                it.subtitle = subtitle == null ? "Live Batch" : subtitle;
+                it.size = file(c, id).length();
+                remember(c, it);
+            } catch (Exception e) {
+                boolean wasCancelled = cancel.get() || "cancelled".equals(e.getMessage());
+                error = wasCancelled ? null : (e.getMessage() == null ? "Download failed." : e.getMessage());
+                if (wasCancelled) part(c, id).delete();
+            } finally {
+                progress.remove(id);
+                activeMeta.remove(id);
+                stats.remove(id);
+                cancels.remove(id);
+                ping();
+            }
+            if (error != null && onFail != null) {
+                final String m = error;
+                main.post(() -> onFail.accept(m));
+            }
         });
     }
 }

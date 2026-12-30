@@ -1,0 +1,343 @@
+package com.itachi.universe
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.itachi.universe.ui.*
+
+/** Native student viewer for AppX / Live Institute batches inside the Admin App.
+ *  Supports DB-first folder navigation, Play in PlayerActivity, Offline Video Download,
+ *  PDF open, and direct WhatsApp/Telegram/Web LINK cards. */
+class LiveBatchActivity : BaseActivity() {
+
+    private var sessionId = 0
+    private var courseId = ""
+    private var courseName = "Course"
+    private var instituteName = ""
+    private var fwHint = "1"
+
+    private var folderStack by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    private var itemsList by mutableStateOf<List<JsonObject>>(emptyList())
+    private var loading by mutableStateOf(true)
+    private var busyPlayId by mutableStateOf<String?>(null)
+    private val dlTick = DlTick()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        sessionId = intent.getIntExtra("session_id", 0)
+        courseId = intent.getStringExtra("course_id") ?: ""
+        courseName = intent.getStringExtra("course_name") ?: "Course"
+        instituteName = intent.getStringExtra("institute_name") ?: ""
+        fwHint = intent.getStringExtra("fw_hint") ?: "1"
+        if (sessionId <= 0 || courseId.isEmpty()) { finish(); return }
+
+        folderStack = listOf("-1" to courseName)
+        val dark = UI.dark(this)
+        edgeToEdge(dark)
+        val glassOn = LiquidFx.enabled(this)
+        setContent { ItachiTheme(dark) { Root(glassOn) } }
+        loadFolder("-1", false)
+    }
+
+    override fun onStart() { super.onStart(); dlTick.start() }
+    override fun onStop() { super.onStop(); dlTick.stop() }
+
+    private fun goBack() {
+        if (folderStack.size > 1) {
+            val next = folderStack.dropLast(1)
+            folderStack = next
+            loadFolder(next.last().first, false)
+        } else {
+            finish()
+        }
+    }
+
+    private fun loadFolder(parentId: String, refresh: Boolean) {
+        loading = true
+        run(Api.Job {
+            val res = Api.liveFolder(sessionId, courseId, parentId, if (parentId == "-1") fwHint else "", refresh)
+            val arr = if (res.has("items") && res.get("items").isJsonArray) res.getAsJsonArray("items") else JsonArray()
+            arr.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+        }, object : Api.Callback<List<JsonObject>> {
+            override fun onSuccess(r: List<JsonObject>) {
+                itemsList = r
+                loading = false
+            }
+            override fun onError(e: Api.ApiException) {
+                loading = false
+                toast(e.message ?: "Could not load folder.")
+            }
+        })
+    }
+
+    private fun playLiveItem(item: JsonObject) {
+        val iid = Models.str(item, "id")
+        val title = Models.str(item, "title").ifEmpty { "Lecture" }
+        val fw = !item.has("folder_wise") || Models.bool(item, "folder_wise")
+        val yt = Models.num(item, "yt_flag")
+        val vaultId = Downloads.liveVaultId(sessionId, courseId, iid)
+
+        // If already downloaded offline, play instantly from vault!
+        if (Downloads.has(this, vaultId)) {
+            startActivity(
+                Intent(this, PlayerActivity::class.java)
+                    .putExtra("id", vaultId)
+                    .putExtra("title", title)
+                    .putExtra("subtitle", courseName)
+            )
+            return
+        }
+
+        busyPlayId = iid
+        run(Api.Job {
+            Api.liveVideo(sessionId, courseId, iid, title, fw, yt)
+        }, object : Api.Callback<JsonObject> {
+            override fun onSuccess(r: JsonObject) {
+                busyPlayId = null
+                val arr = if (r.has("streams") && r.get("streams").isJsonArray) r.getAsJsonArray("streams") else JsonArray()
+                var bestUrl = ""
+                for (el in arr) {
+                    if (!el.isJsonObject) continue
+                    val u = Models.str(el.asJsonObject, "url")
+                    if (u.startsWith("http")) {
+                        bestUrl = u
+                        val q = Models.str(el.asJsonObject, "quality").lowercase()
+                        if (q.contains("720") || q.contains("480") || q.contains("auto")) break
+                    }
+                }
+                if (bestUrl.isEmpty()) {
+                    toast("Video stream unavailable.")
+                    return
+                }
+                startActivity(
+                    Intent(this@LiveBatchActivity, PlayerActivity::class.java)
+                        .putExtra("id", vaultId)
+                        .putExtra("title", title)
+                        .putExtra("subtitle", courseName)
+                        .putExtra("direct_url", bestUrl)
+                )
+            }
+            override fun onError(e: Api.ApiException) {
+                busyPlayId = null
+                toast(e.message ?: "Could not load video.")
+            }
+        })
+    }
+
+    private fun openExternal(url: String) {
+        if (url.isBlank()) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            toast("No app found to open link.")
+        }
+    }
+
+    @Composable
+    private fun Root(glassOn: Boolean) {
+        val cs = MaterialTheme.colorScheme
+        val curNode = folderStack.lastOrNull() ?: ("-1" to courseName)
+        val tick = dlTick.value
+        BackHandler { goBack() }
+
+        ScreenScaffold(glassOn, instituteName.ifEmpty { "Live Course" }, curNode.second, { goBack() }) { pad ->
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "hdr_actions") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${itemsList.size} item(s)", color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { loadFolder(curNode.first, true) }, enabled = !loading) {
+                            Text(if (loading) "Loading..." else "Refresh", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (loading && itemsList.isEmpty()) {
+                    item(key = "ld") {
+                        Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = cs.primary)
+                        }
+                    }
+                } else if (itemsList.isEmpty()) {
+                    item(key = "emp") {
+                        Text("No items inside this folder.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+                    }
+                } else {
+                    items(itemsList, key = { "li_${Models.str(it, "id")}_${Models.str(it, "type")}" }) { itObj ->
+                        val iid = Models.str(itObj, "id")
+                        val title = Models.str(itObj, "title").ifEmpty { "Untitled" }
+                        val type = Models.str(itObj, "type").uppercase()
+                        val url = Models.str(itObj, "url")
+                        val linkKind = Models.str(itObj, "link_kind").lowercase()
+                        val fw = !itObj.has("folder_wise") || Models.bool(itObj, "folder_wise")
+                        val yt = Models.num(itObj, "yt_flag")
+                        val shape = RoundedCornerShape(20.dp)
+
+                        when (type) {
+                            "FOLDER" -> {
+                                Row(
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape)
+                                        .clickable {
+                                            folderStack = folderStack + (iid to title)
+                                            loadFolder(iid, false)
+                                        }
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) { MIcon(R.drawable.m_folder_outline, cs.primary, 22.dp) }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(title, color = cs.onSurface, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text("Folder", color = cs.onSurfaceVariant, fontSize = 11.5.sp)
+                                    }
+                                    Text("›", color = cs.onSurfaceVariant, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            "LINK" -> {
+                                val btnLabel = when (linkKind) {
+                                    "whatsapp" -> "Join WhatsApp"
+                                    "telegram" -> "Open Telegram"
+                                    "meet" -> "Join Meeting"
+                                    "form" -> "Open Form"
+                                    else -> "Open Link"
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(btnLabel, color = Color(0xFF059669), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Button(
+                                        onClick = { openExternal(url) },
+                                        shape = RoundedCornerShape(50),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    ) { Text(btnLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                            "PDF", "TEST", "IMAGE" -> {
+                                Row(
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFF59E0B).copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) { MIcon(R.drawable.m_file_pdf_box, Color(0xFFD97706), 20.dp) }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(type, color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val openU = if (type == "IMAGE" && url.startsWith("http")) url
+                                            else Api.livePdfUrl(sessionId, courseId, iid, title, fw)
+                                            openExternal(openU)
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    ) { Text("Open", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                            else -> {
+                                // VIDEO / LIVE with Play + Offline Download
+                                val vaultId = Downloads.liveVaultId(sessionId, courseId, iid)
+                                val isDownloaded = remember(tick, vaultId) { Downloads.has(this@LiveBatchActivity, vaultId) }
+                                val dlPct = remember(tick, vaultId) { Downloads.progress(vaultId) }
+                                Column(
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Box(
+                                            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(alpha = 0.14f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) { MIcon(R.drawable.m_play, cs.primary, 20.dp) }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                if (isDownloaded) "Downloaded Offline ✓" else if (dlPct >= 0) "Downloading $dlPct%..." else type,
+                                                color = if (isDownloaded) Color(0xFF059669) else cs.onSurfaceVariant,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { playLiveItem(itObj) },
+                                            enabled = busyPlayId != iid,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(vertical = 8.dp),
+                                        ) {
+                                            Text(if (busyPlayId == iid) "Loading..." else if (isDownloaded) "Play Offline" else "Play", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (dlPct >= 0) {
+                                                    Downloads.cancel(vaultId)
+                                                    toast("Download cancelled")
+                                                } else if (isDownloaded) {
+                                                    toast("Already saved in Offline Downloads")
+                                                } else {
+                                                    toast("Downloading video...")
+                                                    Downloads.startLiveVideo(
+                                                        this@LiveBatchActivity, sessionId, courseId, iid,
+                                                        title, courseName, fw, yt,
+                                                    ) { err -> if (alive()) toast(err) }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(vertical = 8.dp),
+                                        ) {
+                                            Text(
+                                                when {
+                                                    isDownloaded -> "Saved ✓"
+                                                    dlPct >= 0 -> "Cancel ($dlPct%)"
+                                                    else -> "Download"
+                                                },
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

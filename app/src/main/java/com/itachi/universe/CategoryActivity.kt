@@ -29,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import com.itachi.universe.ui.*
 
 /** Dedicated full-screen page for each Home category (Courses, Anime, Movies, Drama, eBooks, More)
@@ -80,6 +82,48 @@ class CategoryActivity : BaseActivity() {
         else toast("Selected videos are already downloaded.")
     }
 
+    private fun playLiveFeedItem(item: JsonObject) {
+        val sid = Models.num(item, "session_id")
+        val cid = Models.str(item, "course_id")
+        val iid = Models.str(item, "item_id")
+        val title = Models.str(item, "title").ifEmpty { "Class" }
+        val courseName = Models.str(item, "course_name").ifEmpty { Models.str(item, "institute_name") }
+        val fw = !item.has("folder_wise") || Models.bool(item, "folder_wise")
+        val yt = Models.num(item, "yt_flag")
+        val type = Models.str(item, "type").uppercase()
+        if (type == "PDF") {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.livePdfUrl(sid, cid, iid, title, fw)))) }
+            catch (_: Exception) { toast("Could not open PDF.") }
+            return
+        }
+        val vaultId = Downloads.liveVaultId(sid, cid, iid)
+        if (Downloads.has(this, vaultId)) {
+            startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", vaultId).putExtra("title", title).putExtra("subtitle", courseName))
+            return
+        }
+        toast("Loading stream...")
+        run(Api.Job { Api.liveVideo(sid, cid, iid, title, fw, yt) }, object : Api.Callback<JsonObject> {
+            override fun onSuccess(r: JsonObject) {
+                val arr = if (r.has("streams") && r.get("streams").isJsonArray) r.getAsJsonArray("streams") else JsonArray()
+                var bestUrl = ""
+                for (el in arr) {
+                    if (!el.isJsonObject) continue
+                    val u = Models.str(el.asJsonObject, "url")
+                    if (u.startsWith("http")) { bestUrl = u; break }
+                }
+                if (bestUrl.isEmpty()) { toast("Stream not ready yet."); return }
+                startActivity(
+                    Intent(this@CategoryActivity, PlayerActivity::class.java)
+                        .putExtra("id", vaultId)
+                        .putExtra("title", title)
+                        .putExtra("subtitle", courseName)
+                        .putExtra("direct_url", bestUrl)
+                )
+            }
+            override fun onError(e: Api.ApiException) { toast(e.message ?: "Could not open class.") }
+        })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val catKey = (intent.getStringExtra("cat") ?: "courses").lowercase()
@@ -112,6 +156,53 @@ class CategoryActivity : BaseActivity() {
                 val canDownload = allowApp || allowTg
 
                 val studyData = if (catKey == "tests") rememberStudyFolderData(null, null, null) else StudyFolderData(loaded = true)
+                var liveBatches by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+                var liveNow by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+                var upcomingLive by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+                var todayNew by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+                var announceText by remember { mutableStateOf("") }
+                var announceLink by remember { mutableStateOf("") }
+
+                LaunchedEffect(catKey) {
+                    run(Api.Job {
+                        val bList = if (catKey in listOf("courses", "all", "live")) {
+                            try {
+                                val obj = Api.liveBatches(false)
+                                val arr = if (obj.has("admin_batches") && obj.get("admin_batches").isJsonArray) obj.getAsJsonArray("admin_batches") else JsonArray()
+                                arr.mapNotNull { el ->
+                                    if (!el.isJsonObject) return@mapNotNull null
+                                    val lb = el.asJsonObject
+                                    val hasParents = (lb.has("parent_batch_ids") && lb.get("parent_batch_ids").isJsonArray && lb.getAsJsonArray("parent_batch_ids").size() > 0) || Models.num(lb, "parent_batch_id") > 0
+                                    val lbCat = Models.str(lb, "category").ifEmpty { "courses" }
+                                    if (!hasParents && (catKey == "all" || lbCat.equals(catKey, ignoreCase = true))) lb else null
+                                }
+                            } catch (_: Exception) { emptyList() }
+                        } else emptyList()
+
+                        val feedObj = if (catKey == "live" || catKey == "notice") {
+                            try { Api.liveFeed() } catch (_: Exception) { JsonObject() }
+                        } else JsonObject()
+
+                        val annObj = if (catKey == "notice") {
+                            try { Api.announce() } catch (_: Exception) { JsonObject() }
+                        } else JsonObject()
+
+                        listOf(bList, feedObj, annObj)
+                    }, object : Api.Callback<List<Any>> {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun onSuccess(r: List<Any>) {
+                            liveBatches = r[0] as List<JsonObject>
+                            val f = r[1] as JsonObject
+                            liveNow = (if (f.has("live_now") && f.get("live_now").isJsonArray) f.getAsJsonArray("live_now") else JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+                            upcomingLive = (if (f.has("upcoming_live") && f.get("upcoming_live").isJsonArray) f.getAsJsonArray("upcoming_live") else JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+                            todayNew = (if (f.has("today_new") && f.get("today_new").isJsonArray) f.getAsJsonArray("today_new") else JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+                            val ann = r[2] as JsonObject
+                            announceText = Models.str(ann, "text")
+                            announceLink = Models.str(ann, "link")
+                        }
+                        override fun onError(e: Api.ApiException) {}
+                    })
+                }
                 val allInCat = remember(Catalog.batches.size, catKey) {
                     Catalog.batches.mapIndexedNotNull { idx, b ->
                         if (!b.isDirectRoot() && (catKey == "all" || b.category.equals(catKey, ignoreCase = true))) idx to b else null
@@ -213,7 +304,10 @@ class CategoryActivity : BaseActivity() {
                             Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 110.dp),
                         ) {
-                            if (filtered.isEmpty() && filteredDirect.isEmpty() && filteredTests.isEmpty()) {
+                            val hasLiveFeed = catKey == "live" && (liveNow.isNotEmpty() || upcomingLive.isNotEmpty())
+                            val hasNoticeFeed = catKey == "notice" && (announceText.isNotEmpty() || todayNew.isNotEmpty())
+                            val filteredLiveBatches = if (q.isEmpty()) liveBatches else liveBatches.filter { Models.str(it, "name").lowercase().contains(q) || Models.str(it, "institute_name").lowercase().contains(q) }
+                            if (filtered.isEmpty() && filteredDirect.isEmpty() && filteredTests.isEmpty() && filteredLiveBatches.isEmpty() && !hasLiveFeed && !hasNoticeFeed) {
                                 item(key = "empty") {
                                     Column(
                                         Modifier.fillMaxWidth().padding(top = 36.dp)
@@ -234,7 +328,143 @@ class CategoryActivity : BaseActivity() {
                                         )
                                     }
                                 }
-                            } else if (isPoster) {
+                            } else {
+                                // 1. LIVE CLASSES ONLY (Live Now + Scheduled — NO todayNew recorded videos!)
+                                if (catKey == "live") {
+                                    if (liveNow.isNotEmpty()) {
+                                        item(key = "lv_now_hdr") { SectionTitle("Live Right Now (${liveNow.size})") }
+                                        liveNow.forEach { lv ->
+                                            item(key = "lvn_${Models.str(lv, "item_key")}") {
+                                                val shape = RoundedCornerShape(20.dp)
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(shape).cardSurface(shape)
+                                                        .clickable { playLiveFeedItem(lv) }.padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(Models.str(lv, "title"), color = cs.onSurface, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                        Text("${Models.str(lv, "institute_name")} • ${Models.str(lv, "course_name")}", color = cs.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                    Surface(color = cs.primary, shape = RoundedCornerShape(50)) {
+                                                        Text("JOIN LIVE", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (upcomingLive.isNotEmpty()) {
+                                        item(key = "lv_upc_hdr") { SectionTitle("Scheduled Live Classes (${upcomingLive.size})") }
+                                        upcomingLive.forEach { lv ->
+                                            item(key = "lvu_${Models.str(lv, "item_key")}") {
+                                                val shape = RoundedCornerShape(20.dp)
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(shape).cardSurface(shape)
+                                                        .clickable { playLiveFeedItem(lv) }.padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(Models.str(lv, "title"), color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                        Text("${Models.str(lv, "institute_name")} • ${Models.str(lv, "scheduled_at")}", color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                    Surface(color = Color(0xFFF59E0B).copy(alpha = 0.16f), shape = RoundedCornerShape(50)) {
+                                                        Text("SCHEDULED", color = Color(0xFFD97706), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 2. NOTICE SECTION: Pinned Announcement + ALL Newly Added Lectures/PDFs (today_new)
+                                if (catKey == "notice") {
+                                    if (announceText.isNotEmpty()) {
+                                        item(key = "nt_ann") {
+                                            val shape = RoundedCornerShape(20.dp)
+                                            Column(
+                                                Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).cardSurface(shape).padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text("PINNED NOTICE", color = cs.primary, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                                                Text(announceText, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                if (announceLink.isNotEmpty()) {
+                                                    TextButton(onClick = {
+                                                        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(announceLink))) } catch (_: Exception) {}
+                                                    }) { Text("Open Link", fontWeight = FontWeight.Bold) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (todayNew.isNotEmpty()) {
+                                        item(key = "nt_new_hdr") { SectionTitle("Newly Added Lectures & Notes (${todayNew.size})") }
+                                        todayNew.forEach { nw ->
+                                            item(key = "ntn_${Models.str(nw, "item_key")}") {
+                                                val isPdf = Models.str(nw, "type").equals("PDF", ignoreCase = true)
+                                                val shape = RoundedCornerShape(20.dp)
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(shape).cardSurface(shape)
+                                                        .clickable { playLiveFeedItem(nw) }.padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(Models.str(nw, "title"), color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                        val sub = listOf(Models.str(nw, "institute_name"), Models.str(nw, "course_name"), Models.str(nw, "folder_path")).filter { it.isNotEmpty() }.joinToString(" • ")
+                                                        if (sub.isNotEmpty()) Text(sub, color = cs.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                    Surface(color = Color(0xFF10B981).copy(alpha = 0.16f), shape = RoundedCornerShape(50)) {
+                                                        Text(if (isPdf) "NEW PDF" else "NEW", color = Color(0xFF059669), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 3. TOP-LEVEL LIVE INSTITUTE BATCHES (Synced with Portal App)
+                                if (filteredLiveBatches.isNotEmpty()) {
+                                    item(key = "cat_live_hdr") { SectionTitle("Extracted / Live Batches (${filteredLiveBatches.size})") }
+                                    filteredLiveBatches.forEach { lb ->
+                                        val sid = Models.num(lb, "session_id")
+                                        val cid = Models.str(lb, "course_id")
+                                        val nm = Models.str(lb, "name")
+                                        val inst = Models.str(lb, "institute_name")
+                                        val extCnt = Models.num(lb, "extracted_count")
+                                        val fw = Models.str(lb, "folder_wise_course").ifEmpty { "1" }
+                                        item(key = "clb_${sid}_$cid") {
+                                            val shape = RoundedCornerShape(22.dp)
+                                            Row(
+                                                Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).cardSurface(shape)
+                                                    .clickable {
+                                                        startActivity(
+                                                            Intent(this@CategoryActivity, LiveBatchActivity::class.java)
+                                                                .putExtra("session_id", sid)
+                                                                .putExtra("course_id", cid)
+                                                                .putExtra("course_name", nm)
+                                                                .putExtra("institute_name", inst)
+                                                                .putExtra("fw_hint", fw)
+                                                        )
+                                                    }
+                                                    .padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                Box(
+                                                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary),
+                                                    contentAlignment = Alignment.Center,
+                                                ) { MIcon(R.drawable.m_folder_outline, Color.White, 22.dp) }
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(nm, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                    Text(inst + (if (extCnt > 0) " • $extCnt videos" else ""), color = cs.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                Text("›", color = cs.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (false && isPoster) {
                                 filtered.chunked(2).forEach { pair ->
                                     item(key = "pg_${pair.first().second.id}") {
                                         Row(

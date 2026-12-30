@@ -16,7 +16,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import com.itachi.universe.ui.FolderCard
+import com.itachi.universe.ui.MIcon
+import com.itachi.universe.ui.cardSurface
 import com.itachi.universe.ui.ItachiTheme
 import com.itachi.universe.ui.ScreenScaffold
 import com.itachi.universe.ui.SectionTitle
@@ -47,7 +65,76 @@ class SubjectsActivity : BaseActivity() {
             ItachiTheme(dark) {
                 ScreenScaffold(glassOn, batch.category.replaceFirstChar { it.uppercase() }, batch.name, { finish() }) { pad ->
                     val study = rememberStudyFolderData(batchId = batch.id, reloadKey = resumed)
+                    var linkedLive by remember(batch.id) { mutableStateOf<List<JsonObject>>(emptyList()) }
+                    LaunchedEffect(batch.id, resumed) {
+                        run(Api.Job {
+                            val obj = Api.liveBatches(false)
+                            val arr = if (obj.has("admin_batches") && obj.get("admin_batches").isJsonArray) obj.getAsJsonArray("admin_batches") else JsonArray()
+                            arr.mapNotNull { el ->
+                                if (!el.isJsonObject) return@mapNotNull null
+                                val lb = el.asJsonObject
+                                var match = Models.num(lb, "parent_batch_id") == batch.id
+                                if (!match && lb.has("parent_batch_ids") && lb.get("parent_batch_ids").isJsonArray) {
+                                    for (pidEl in lb.getAsJsonArray("parent_batch_ids")) {
+                                        if (runCatching { pidEl.asInt }.getOrNull() == batch.id) { match = true; break }
+                                    }
+                                }
+                                if (match) lb else null
+                            }
+                        }, object : Api.Callback<List<JsonObject>> {
+                            override fun onSuccess(r: List<JsonObject>) { linkedLive = r }
+                            override fun onError(e: Api.ApiException) {}
+                        })
+                    }
                     LazyColumn(androidx.compose.ui.Modifier, contentPadding = pad) {
+                        if (linkedLive.isNotEmpty()) {
+                            item(key = "sec_linked_live") { SectionTitle("Courses & Batches") }
+                            linkedLive.forEach { lb ->
+                                val sid = Models.num(lb, "session_id")
+                                val cid = Models.str(lb, "course_id")
+                                val nm = Models.str(lb, "name")
+                                val inst = Models.str(lb, "institute_name")
+                                val extCnt = Models.num(lb, "extracted_count")
+                                val fw = Models.str(lb, "folder_wise_course").ifEmpty { "1" }
+                                item(key = "lb_${sid}_$cid") {
+                                    val cs = MaterialTheme.colorScheme
+                                    val shape = RoundedCornerShape(22.dp)
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).cardSurface(shape)
+                                            .clickable {
+                                                startActivity(
+                                                    Intent(this@SubjectsActivity, LiveBatchActivity::class.java)
+                                                        .putExtra("session_id", sid)
+                                                        .putExtra("course_id", cid)
+                                                        .putExtra("course_name", nm)
+                                                        .putExtra("institute_name", inst)
+                                                        .putExtra("fw_hint", fw)
+                                                )
+                                            }
+                                            .padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
+                                            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary),
+                                            contentAlignment = Alignment.Center,
+                                        ) { MIcon(R.drawable.m_folder_outline, Color.White, 22.dp) }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(nm, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                inst + (if (extCnt > 0) " • $extCnt videos" else " • Live Auto-Sync"),
+                                                color = cs.primary,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text("›", color = cs.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
                         if (batch.subjects.isNotEmpty()) item { SectionTitle("Folders") }
                         batch.subjects.forEachIndexed { si, s ->
                             item(key = "s${s.id}") {
