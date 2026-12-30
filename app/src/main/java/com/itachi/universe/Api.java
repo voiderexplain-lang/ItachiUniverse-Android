@@ -1040,6 +1040,31 @@ public final class Api {
         return call("GET", "/api/appx/directory?q=" + enc + "&offset=0&limit=40", null, 45).getAsJsonObject();
     }
 
+
+    public static JsonObject adminInstituteStartExtract(int sessionId, String courseId, boolean forceRefresh) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("session_id", sessionId);
+        b.addProperty("course_id", courseId == null ? "" : courseId.trim());
+        b.addProperty("force_refresh", forceRefresh);
+        return call("POST", "/admin/institutes/extract/start", b, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteExtractStatus(String jobId) throws ApiException {
+        String jid = "";
+        try { jid = URLEncoder.encode(jobId == null ? "" : jobId.trim(), "UTF-8"); } catch (Exception ignored) {}
+        return call("GET", "/admin/institutes/extract/status/" + jid, null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteExtractJobs() throws ApiException {
+        return call("GET", "/admin/institutes/extract/jobs", null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteCancelExtract(String jobId) throws ApiException {
+        String jid = "";
+        try { jid = URLEncoder.encode(jobId == null ? "" : jobId.trim(), "UTF-8"); } catch (Exception ignored) {}
+        return call("POST", "/admin/institutes/extract/cancel/" + jid, null, 30).getAsJsonObject();
+    }
+
     public static JsonObject adminInstituteLoginPassword(String name, String apiUrl, String email, String password) throws ApiException {
         JsonObject b = new JsonObject();
         b.addProperty("institute_name", name == null ? "" : name.trim());

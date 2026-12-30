@@ -39,6 +39,10 @@ class AdminInstitutesActivity : BaseActivity() {
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
 
+    // Live Pre-Extraction Progress State
+    private var activeExtractJob by mutableStateOf<JsonObject?>(null)
+    private var showExtractDialog by mutableStateOf(false)
+
     // Interactive Folder & Video Browser State
     private var browsingBatch by mutableStateOf<JsonObject?>(null)
     private var folderStack by mutableStateOf<List<Pair<String, String>>>(emptyList()) // (parentId, title)
@@ -130,6 +134,61 @@ class AdminInstitutesActivity : BaseActivity() {
         })
     }
 
+    private fun startExtraction(sessionId: Int, courseId: String = "", forceRefresh: Boolean = false) {
+        busy = true
+        run(Api.Job { Api.adminInstituteStartExtract(sessionId, courseId, forceRefresh) }, object : Api.Callback<JsonObject> {
+            override fun onSuccess(r: JsonObject) {
+                busy = false
+                val j = r.getAsJsonObject("job")
+                if (j != null) {
+                    activeExtractJob = j
+                    showExtractDialog = true
+                }
+                toast("Batch extraction started!")
+            }
+            override fun onError(e: Api.ApiException) {
+                busy = false
+                if (e.unauthorized) toLogin() else toast(e.message ?: "Could not start extraction.")
+            }
+        })
+    }
+
+    private fun connectAndExtract(doneMsg: String, job: Api.Job<JsonObject>) {
+        busy = true
+        run(job, object : Api.Callback<JsonObject> {
+            override fun onSuccess(r: JsonObject) {
+                busy = false
+                toast(doneMsg)
+                val ej = r.getAsJsonObject("extract_job")
+                if (ej != null) {
+                    activeExtractJob = ej
+                    showExtractDialog = true
+                }
+                loadAll(true)
+            }
+            override fun onError(e: Api.ApiException) {
+                busy = false
+                if (e.unauthorized) toLogin() else toast(e.message ?: "Connection failed.")
+            }
+        })
+    }
+
+    private fun pollExtractStatus(jobId: String) {
+        run(Api.Job { Api.adminInstituteExtractStatus(jobId) }, object : Api.Callback<JsonObject> {
+            override fun onSuccess(r: JsonObject) {
+                val j = r.getAsJsonObject("job") ?: return
+                val prevStatus = activeExtractJob?.let { Models.str(it, "status") } ?: ""
+                activeExtractJob = j
+                val newStatus = Models.str(j, "status")
+                if (prevStatus == "running" && newStatus == "done") {
+                    toast("Extraction complete! All URLs encrypted in DB.")
+                    loadAll(false)
+                }
+            }
+            override fun onError(e: Api.ApiException) {}
+        })
+    }
+
     private fun doAction(doneMsg: String, reloadRefresh: Boolean = false, job: Api.Job<Any?>) {
         busy = true
         run(job, object : Api.Callback<Any?> {
@@ -176,6 +235,17 @@ class AdminInstitutesActivity : BaseActivity() {
             if (activeTab == 1) {
                 delay(280)
                 searchDirectory(dirQuery)
+            }
+        }
+
+        val extractJobId = activeExtractJob?.let { Models.str(it, "job_id") } ?: ""
+        val extractStatus = activeExtractJob?.let { Models.str(it, "status") } ?: ""
+        LaunchedEffect(extractJobId, extractStatus) {
+            if (extractJobId.isNotEmpty() && extractStatus == "running") {
+                while (true) {
+                    delay(1200)
+                    pollExtractStatus(extractJobId)
+                }
             }
         }
 
@@ -389,6 +459,44 @@ class AdminInstitutesActivity : BaseActivity() {
                         }
                     }
 
+                    activeExtractJob?.let { job ->
+                        val jStatus = Models.str(job, "status")
+                        val jPct = Models.num(job, "percent")
+                        val jBatch = Models.str(job, "current_batch").ifEmpty { Models.str(job, "institute_name") }
+                        val jItem = Models.str(job, "current_item").ifEmpty { Models.str(job, "current_folder") }
+                        val jDone = Models.num(job, "videos_done") + Models.num(job, "videos_skipped_cached")
+                        val jTot = Models.num(job, "videos_total")
+                        item(key = "extract_banner") {
+                            val shape = RoundedCornerShape(18.dp)
+                            Column(
+                                Modifier.fillMaxWidth().clip(shape).cardSurface(shape).clickable { showExtractDialog = true }.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (jStatus == "running") "Extracting & Encrypting ($jPct%)" else "Extraction ${jStatus.uppercase()}",
+                                        color = cs.primary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Text("View Live →", color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                LinearProgressIndicator(
+                                    progress = { (jPct.coerceIn(0, 100)) / 100f },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+                                    color = cs.primary,
+                                )
+                                Text(
+                                    "$jBatch • $jDone/$jTot videos • $jItem",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
                     cacheStats?.let { st ->
                         item(key = "stats") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -492,10 +600,16 @@ class AdminInstitutesActivity : BaseActivity() {
                                         contentPadding = PaddingValues(vertical = 8.dp),
                                     ) { Text("Folders & Videos", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                     OutlinedButton(
+                                        onClick = { startExtraction(sid, cid, false) },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    ) { Text("Extract", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                    OutlinedButton(
                                         onClick = { editBatch = b },
                                         enabled = !busy,
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                     ) { Text("Edit", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                     OutlinedButton(
                                         onClick = {
@@ -540,10 +654,16 @@ class AdminInstitutesActivity : BaseActivity() {
                                     Text(nm, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("$scope • $lbl", color = cs.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
+                                Button(
+                                    onClick = { startExtraction(sid, "", false) },
+                                    enabled = !busy && active,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) { Text("Extract", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { doAction(if (active) "Disabled" else "Enabled", true) { Api.adminInstituteToggleSession(sid) } },
                                     enabled = !busy,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 ) { Text(if (active) "ON" else "OFF", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 TextButton(
                                     onClick = { doAction("Session deleted", true) { Api.adminInstituteDeleteSession(sid) } },
@@ -762,7 +882,7 @@ class AdminInstitutesActivity : BaseActivity() {
                         when (mode) {
                             0 -> {
                                 addInstitute = null
-                                doAction("Global institute connected!", true) { Api.adminInstituteLoginPassword(instName, apiUrl, email, pass) }
+                                connectAndExtract("Connected! Auto-extracting batches...") { Api.adminInstituteLoginPassword(instName, apiUrl, email, pass) }
                             }
                             1 -> {
                                 if (!otpSent) {
@@ -772,17 +892,97 @@ class AdminInstitutesActivity : BaseActivity() {
                                     })
                                 } else {
                                     addInstitute = null
-                                    doAction("Global institute connected!", true) { Api.adminInstituteLoginOtpVerify(instName, apiUrl, mobile, otp) }
+                                    connectAndExtract("Connected! Auto-extracting batches...") { Api.adminInstituteLoginOtpVerify(instName, apiUrl, mobile, otp) }
                                 }
                             }
                             else -> {
                                 addInstitute = null
-                                doAction("Global institute connected!", true) { Api.adminInstituteLoginToken(instName, apiUrl, userid, token) }
+                                connectAndExtract("Connected! Auto-extracting batches...") { Api.adminInstituteLoginToken(instName, apiUrl, userid, token) }
                             }
                         }
                     }) { Text(if (mode == 1 && !otpSent) "Send OTP" else "Connect") }
                 },
                 dismissButton = { TextButton(onClick = { addInstitute = null }) { Text("Cancel") } },
+            )
+        }
+
+        // ================= LIVE EXTRACTION PROGRESS DIALOG =================
+        if (showExtractDialog && activeExtractJob != null) {
+            val job = activeExtractJob!!
+            val jid = Models.str(job, "job_id")
+            val jStatus = Models.str(job, "status")
+            val jPhase = Models.str(job, "phase")
+            val jPct = Models.num(job, "percent")
+            val jInst = Models.str(job, "institute_name")
+            val jBatch = Models.str(job, "current_batch")
+            val jFolder = Models.str(job, "current_folder")
+            val jItem = Models.str(job, "current_item")
+            val bDone = Models.num(job, "batches_done")
+            val bTot = Models.num(job, "batches_total")
+            val fScanned = Models.num(job, "folders_scanned")
+            val vDone = Models.num(job, "videos_done")
+            val vSkip = Models.num(job, "videos_skipped_cached")
+            val vFail = Models.num(job, "videos_failed")
+            val vTot = Models.num(job, "videos_total")
+            val pdfCnt = Models.num(job, "pdfs_found")
+            val logsArr = job.getAsJsonArray("logs") ?: JsonArray()
+            val logLines = logsArr.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
+
+            AlertDialog(
+                onDismissRequest = { showExtractDialog = false },
+                title = {
+                    Column {
+                        Text(
+                            if (jStatus == "running") "Live Batch Extraction ($jPct%)" else "Extraction ${jStatus.uppercase()}",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                        )
+                        Text(jInst, color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LinearProgressIndicator(
+                            progress = { (jPct.coerceIn(0, 100)) / 100f },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+                            color = cs.primary,
+                        )
+                        Text("Phase: ${jPhase.replace('_', ' ')}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
+                        if (jBatch.isNotEmpty()) Text("Batch: $jBatch", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                        if (jFolder.isNotEmpty()) Text("Folder: $jFolder", fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 2)
+                        if (jItem.isNotEmpty()) Text("Video: $jItem", fontSize = 11.sp, color = cs.primary, fontWeight = FontWeight.SemiBold, maxLines = 2)
+
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                        Text("Batches: $bDone / $bTot  •  Folders: $fScanned  •  PDFs: $pdfCnt", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Encrypted: $vDone  •  Already in DB: $vSkip  •  Failed: $vFail  (Total: $vTot)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF059669))
+
+                        if (logLines.isNotEmpty()) {
+                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                            Surface(color = cs.surfaceVariant.copy(alpha = 0.45f), shape = RoundedCornerShape(12.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    logLines.takeLast(10).forEach { ln ->
+                                        Text(ln, fontSize = 10.sp, color = cs.onSurface, lineHeight = 13.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { showExtractDialog = false }) {
+                        Text(if (jStatus == "running") "Run in Background" else "Close")
+                    }
+                },
+                dismissButton = {
+                    if (jStatus == "running") {
+                        TextButton(onClick = {
+                            run(Api.Job { Api.adminInstituteCancelExtract(jid) }, object : Api.Callback<JsonObject> {
+                                override fun onSuccess(r: JsonObject) { toast("Stopping extraction...") }
+                                override fun onError(e: Api.ApiException) {}
+                            })
+                        }) { Text("Stop", color = cs.error, fontWeight = FontWeight.Bold) }
+                    }
+                },
             )
         }
     }
