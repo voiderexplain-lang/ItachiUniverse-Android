@@ -67,6 +67,21 @@ class AdminContentActivity : BaseActivity() {
         finish()
     }
 
+    private fun parseParentIds(obj: JsonObject): List<Int> {
+        val out = mutableListOf<Int>()
+        if (obj.has("parent_batch_ids") && obj.get("parent_batch_ids").isJsonArray) {
+            for (el in obj.getAsJsonArray("parent_batch_ids")) {
+                val v = runCatching { el.asInt }.getOrNull() ?: 0
+                if (v > 0 && !out.contains(v)) out.add(v)
+            }
+        }
+        if (out.isEmpty()) {
+            val single = Models.num(obj, "parent_batch_id")
+            if (single > 0) out.add(single)
+        }
+        return out
+    }
+
     private fun toLogin() {
         startActivity(Intent(this, AdminLoginActivity::class.java))
         finish()
@@ -270,13 +285,13 @@ class AdminContentActivity : BaseActivity() {
             when {
                 lvl == 0 && selectedCat != null -> liveBatches.filter {
                     val cat = Models.str(it, "category").ifEmpty { "courses" }
-                    val pbid = Models.num(it, "parent_batch_id")
+                    val pbids = parseParentIds(it)
                     val ext = Models.bool(it, "is_extracted") || Models.num(it, "extracted_count") > 0
-                    ext && pbid <= 0 && cat.equals(selectedCat, ignoreCase = true)
+                    ext && pbids.isEmpty() && cat.equals(selectedCat, ignoreCase = true)
                 }
                 lvl == 1 && path.isNotEmpty() -> {
                     val curBid = path[0]
-                    liveBatches.filter { Models.num(it, "parent_batch_id") == curBid }
+                    liveBatches.filter { parseParentIds(it).contains(curBid) }
                 }
                 else -> emptyList()
             }
@@ -337,7 +352,7 @@ class AdminContentActivity : BaseActivity() {
                             )
                             items(catOrder, key = { "cat_${it.first}" }) { (ck, cl) ->
                                 val customCnt = rawFolderItems.count { !Models.str(it, "name").startsWith("__direct__") && Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
-                                val extCnt = liveBatches.count { (Models.bool(it, "is_extracted") || Models.num(it, "extracted_count") > 0) && Models.num(it, "parent_batch_id") <= 0 && Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
+                                val extCnt = liveBatches.count { (Models.bool(it, "is_extracted") || Models.num(it, "extracted_count") > 0) && parseParentIds(it).isEmpty() && Models.str(it, "category").ifEmpty { "courses" }.equals(ck, ignoreCase = true) }
                                 val cnt = customCnt + extCnt
                                 val shape = RoundedCornerShape(22.dp)
                                 Row(
@@ -463,7 +478,7 @@ class AdminContentActivity : BaseActivity() {
                             items(extractedLiveHere, key = { "extlb_${Models.num(it, "session_id")}_${Models.str(it, "course_id")}" }) { lb ->
                                 val sid = Models.num(lb, "session_id")
                                 val cid = Models.str(lb, "course_id")
-                                val pbid = Models.num(lb, "parent_batch_id")
+                                val pbids = parseParentIds(lb)
                                 val nm = Models.str(lb, "name")
                                 val inst = Models.str(lb, "institute_name")
                                 val extCnt = Models.num(lb, "extracted_count")
@@ -521,7 +536,7 @@ class AdminContentActivity : BaseActivity() {
                                         OutlinedButton(
                                             onClick = {
                                                 change(Api.Job {
-                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbid, Models.str(lb, "custom_name"), thumb, cat, hidden, ord - 1, price, isNew)
+                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbids, Models.str(lb, "custom_name"), thumb, cat, hidden, ord - 1, price, isNew)
                                                     null
                                                 }, "Moved up")
                                             },
@@ -531,7 +546,7 @@ class AdminContentActivity : BaseActivity() {
                                         OutlinedButton(
                                             onClick = {
                                                 change(Api.Job {
-                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbid, Models.str(lb, "custom_name"), thumb, cat, hidden, ord + 1, price, isNew)
+                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbids, Models.str(lb, "custom_name"), thumb, cat, hidden, ord + 1, price, isNew)
                                                     null
                                                 }, "Moved down")
                                             },
@@ -549,7 +564,7 @@ class AdminContentActivity : BaseActivity() {
                                         OutlinedButton(
                                             onClick = {
                                                 change(Api.Job {
-                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbid, Models.str(lb, "custom_name"), thumb, cat, !hidden, ord, price, isNew)
+                                                    Api.adminSaveInstituteBatchMeta(sid, cid, pbids, Models.str(lb, "custom_name"), thumb, cat, !hidden, ord, price, isNew)
                                                     null
                                                 }, if (hidden) "Unhidden!" else "Hidden!")
                                             },
@@ -1412,7 +1427,7 @@ class AdminContentActivity : BaseActivity() {
             val sid = Models.num(b, "session_id")
             val cid = Models.str(b, "course_id")
             val origName = Models.str(b, "original_name").ifEmpty { Models.str(b, "name") }
-            var parentBatchId by remember(b) { mutableStateOf(Models.num(b, "parent_batch_id")) }
+            val parentBatchIds = remember(b) { mutableStateListOf<Int>().apply { addAll(parseParentIds(b)) } }
             var customName by remember(b) { mutableStateOf(Models.str(b, "custom_name").ifEmpty { Models.str(b, "name") }) }
             var thumbUrl by remember(b) { mutableStateOf(Models.str(b, "thumb_url")) }
             var sortStr by remember(b) { mutableStateOf("${Models.num(b, "sort_order")}") }
@@ -1429,17 +1444,26 @@ class AdminContentActivity : BaseActivity() {
                         Text("Original: $origName", color = cs.onSurfaceVariant, fontSize = 11.sp)
                         OutlinedTextField(value = customName, onValueChange = { customName = it }, label = { Text("Custom Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = thumbUrl, onValueChange = { thumbUrl = it }, label = { Text("Thumbnail URL (blank = Default Thumb)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Text("Put inside Custom Batch", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Put inside Custom Batches (Multi-Select)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val opts = listOf(0 to "Top-Level") + customBatchesForPicker
-                            opts.forEach { (id, nm) ->
-                                val sel = parentBatchId == id
+                            val noneSel = parentBatchIds.isEmpty()
+                            Surface(
+                                color = if (noneSel) cs.primary else cs.surfaceVariant,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { parentBatchIds.clear() },
+                            ) {
+                                Text((if (noneSel) "✓ " else "") + "Top-Level", color = if (noneSel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            }
+                            customBatchesForPicker.forEach { (id, nm) ->
+                                val sel = parentBatchIds.contains(id)
                                 Surface(
                                     color = if (sel) cs.primary else cs.surfaceVariant,
                                     shape = RoundedCornerShape(50),
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { parentBatchId = id },
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                                        if (sel) parentBatchIds.remove(id) else parentBatchIds.add(id)
+                                    },
                                 ) {
-                                    Text(nm, color = if (sel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                    Text((if (sel) "✓ " else "") + nm, color = if (sel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                                 }
                             }
                         }
@@ -1487,7 +1511,7 @@ class AdminContentActivity : BaseActivity() {
                         val pr = priceStr.toIntOrNull() ?: 0
                         editLiveBatch = null
                         change(Api.Job {
-                            Api.adminSaveInstituteBatchMeta(sid, cid, parentBatchId, saveName, thumbUrl, category, hidden, ord, pr, isNew)
+                            Api.adminSaveInstituteBatchMeta(sid, cid, parentBatchIds.toList(), saveName, thumbUrl, category, hidden, ord, pr, isNew)
                             null
                         }, "Batch updated!")
                     }) { Text("Save") }

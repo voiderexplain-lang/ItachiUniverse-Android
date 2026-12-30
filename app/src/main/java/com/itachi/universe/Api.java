@@ -1014,10 +1014,38 @@ public final class Api {
             int price,
             boolean isNew
     ) throws ApiException {
+        java.util.List<Integer> list = new java.util.ArrayList<>();
+        if (parentBatchId > 0) list.add(parentBatchId);
+        return adminSaveInstituteBatchMeta(sessionId, courseId, list, customName, thumbUrl, category, hidden, sortOrder, price, isNew);
+    }
+
+    public static JsonObject adminSaveInstituteBatchMeta(
+            int sessionId,
+            String courseId,
+            java.util.List<Integer> parentBatchIds,
+            String customName,
+            String thumbUrl,
+            String category,
+            boolean hidden,
+            int sortOrder,
+            int price,
+            boolean isNew
+    ) throws ApiException {
         JsonObject b = new JsonObject();
         b.addProperty("session_id", sessionId);
         b.addProperty("course_id", courseId == null ? "" : courseId);
-        b.addProperty("parent_batch_id", Math.max(0, parentBatchId));
+        JsonArray pidsArr = new JsonArray();
+        int firstPid = 0;
+        if (parentBatchIds != null) {
+            for (Integer id : parentBatchIds) {
+                if (id != null && id > 0) {
+                    if (firstPid == 0) firstPid = id;
+                    pidsArr.add(id);
+                }
+            }
+        }
+        b.addProperty("parent_batch_id", firstPid);
+        b.add("parent_batch_ids", pidsArr);
         b.addProperty("custom_name", customName == null ? "" : customName.trim());
         b.addProperty("thumb_url", thumbUrl == null ? "" : thumbUrl.trim());
         b.addProperty("category", (category == null || category.trim().isEmpty()) ? "courses" : category.trim());

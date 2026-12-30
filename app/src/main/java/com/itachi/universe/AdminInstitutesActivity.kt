@@ -84,6 +84,21 @@ class AdminInstitutesActivity : BaseActivity() {
         loadAll(false)
     }
 
+    private fun parseParentIds(obj: JsonObject): List<Int> {
+        val out = mutableListOf<Int>()
+        if (obj.has("parent_batch_ids") && obj.get("parent_batch_ids").isJsonArray) {
+            for (el in obj.getAsJsonArray("parent_batch_ids")) {
+                val v = runCatching { el.asInt }.getOrNull() ?: 0
+                if (v > 0 && !out.contains(v)) out.add(v)
+            }
+        }
+        if (out.isEmpty()) {
+            val single = Models.num(obj, "parent_batch_id")
+            if (single > 0) out.add(single)
+        }
+        return out
+    }
+
     private fun toLogin() {
         startActivity(Intent(this, AdminLoginActivity::class.java))
         finish()
@@ -681,7 +696,7 @@ class AdminInstitutesActivity : BaseActivity() {
                         items(filteredBatches, key = { "b_${Models.num(it, "session_id")}_${Models.str(it, "course_id")}" }) { b ->
                             val sid = Models.num(b, "session_id")
                             val cid = Models.str(b, "course_id")
-                            val pbid = Models.num(b, "parent_batch_id")
+                            val pbids = parseParentIds(b)
                             val name = Models.str(b, "name")
                             val origName = Models.str(b, "original_name")
                             val inst = Models.str(b, "institute_name")
@@ -727,7 +742,10 @@ class AdminInstitutesActivity : BaseActivity() {
                                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                         )
                                     }
-                                    if (pbid > 0) InfoPill("Inside: ${customBatchMap[pbid] ?: "Batch #$pbid"}", strong = true)
+                                    if (pbids.isNotEmpty()) {
+                                        val insideLbl = if (pbids.size <= 2) pbids.joinToString(", ") { customBatchMap[it] ?: "#$it" } else "${pbids.size} folders"
+                                        InfoPill("Inside: $insideLbl", strong = true)
+                                    }
                                     if (isNew) InfoPill("NEW", strong = true)
                                     if (price > 0) InfoPill("₹$price", strong = true)
                                     InfoPill(when {
@@ -768,7 +786,7 @@ class AdminInstitutesActivity : BaseActivity() {
                                         onClick = {
                                             doAction(if (hidden) "Batch unhidden!" else "Batch hidden!") {
                                                 Api.adminSaveInstituteBatchMeta(
-                                                    sid, cid, pbid,
+                                                    sid, cid, pbids,
                                                     Models.str(b, "custom_name"),
                                                     thumb, cat, !hidden, sortOrder, price, isNew
                                                 )
@@ -900,7 +918,7 @@ class AdminInstitutesActivity : BaseActivity() {
             val sid = Models.num(b, "session_id")
             val cid = Models.str(b, "course_id")
             val origName = Models.str(b, "original_name").ifEmpty { Models.str(b, "name") }
-            var parentBatchId by remember(b) { mutableStateOf(Models.num(b, "parent_batch_id")) }
+            val parentBatchIds = remember(b) { mutableStateListOf<Int>().apply { addAll(parseParentIds(b)) } }
             var customName by remember(b) { mutableStateOf(Models.str(b, "custom_name").ifEmpty { Models.str(b, "name") }) }
             var thumbUrl by remember(b) { mutableStateOf(Models.str(b, "thumb_url")) }
             var sortStr by remember(b) { mutableStateOf("${Models.num(b, "sort_order")}") }
@@ -918,17 +936,26 @@ class AdminInstitutesActivity : BaseActivity() {
                         OutlinedTextField(value = customName, onValueChange = { customName = it }, label = { Text("Custom Name (Rename)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = thumbUrl, onValueChange = { thumbUrl = it }, label = { Text("Custom Thumbnail URL (Direct / Drive / TG)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-                        Text("Put inside Custom Batch", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Put inside Custom Batches (Multi-Select)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val opts = listOf(0 to "Top-Level (None)") + customBatches
-                            opts.forEach { (id, nm) ->
-                                val sel = parentBatchId == id
+                            val noneSel = parentBatchIds.isEmpty()
+                            Surface(
+                                color = if (noneSel) cs.primary else cs.surfaceVariant,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { parentBatchIds.clear() },
+                            ) {
+                                Text((if (noneSel) "✓ " else "") + "Top-Level (None)", color = if (noneSel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            }
+                            customBatches.forEach { (id, nm) ->
+                                val sel = parentBatchIds.contains(id)
                                 Surface(
                                     color = if (sel) cs.primary else cs.surfaceVariant,
                                     shape = RoundedCornerShape(50),
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { parentBatchId = id },
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                                        if (sel) parentBatchIds.remove(id) else parentBatchIds.add(id)
+                                    },
                                 ) {
-                                    Text(nm, color = if (sel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                    Text((if (sel) "✓ " else "") + nm, color = if (sel) Color.White else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                                 }
                             }
                         }
@@ -981,7 +1008,7 @@ class AdminInstitutesActivity : BaseActivity() {
                         val pr = priceStr.toIntOrNull() ?: 0
                         editBatch = null
                         doAction("Batch updated!") {
-                            Api.adminSaveInstituteBatchMeta(sid, cid, parentBatchId, saveName, thumbUrl, category, hidden, ord, pr, isNew)
+                            Api.adminSaveInstituteBatchMeta(sid, cid, parentBatchIds.toList(), saveName, thumbUrl, category, hidden, ord, pr, isNew)
                         }
                     }) { Text("Save") }
                 },
