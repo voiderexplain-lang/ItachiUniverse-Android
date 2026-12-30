@@ -39,9 +39,14 @@ class AdminInstitutesActivity : BaseActivity() {
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
 
-    // Live Pre-Extraction Progress State
+    // Live Pre-Extraction Progress State (auto-restored from backend on resume/low-RAM restart!)
     private var activeExtractJob by mutableStateOf<JsonObject?>(null)
     private var showExtractDialog by mutableStateOf(false)
+
+    // Selective Batch Extract Picker State (sessionId, instituteName, availableBatches)
+    private var extractPickerSession by mutableStateOf<Triple<Int, String, List<JsonObject>>?>(null)
+    private var extractPickerLoading by mutableStateOf(false)
+    private var deleteBatchTarget by mutableStateOf<JsonObject?>(null)
 
     // Interactive Folder & Video Browser State
     private var browsingBatch by mutableStateOf<JsonObject?>(null)
@@ -77,6 +82,7 @@ class AdminInstitutesActivity : BaseActivity() {
             val sObj = Api.adminInstituteSessions()
             val cObj = try { Api.adminInstituteCacheStats() } catch (_: Exception) { JsonObject() }
             val contentArr = try { Api.adminContent() } catch (_: Exception) { JsonArray() }
+            val jobsObj = try { Api.adminInstituteExtractJobs() } catch (_: Exception) { JsonObject() }
             val bList = (bObj.getAsJsonArray("batches") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
             val sList = (sObj.getAsJsonArray("sessions") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
             val cbList = contentArr.mapNotNull { el ->
@@ -86,7 +92,9 @@ class AdminInstitutesActivity : BaseActivity() {
                 val nm = Models.str(o, "name")
                 if (id > 0 && nm.isNotEmpty() && !nm.startsWith("__direct__")) id to nm else null
             }
-            listOf(bList, sList, cObj, cbList)
+            val jList = (jobsObj.getAsJsonArray("jobs") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+            val runningOrLatest = jList.firstOrNull { Models.str(it, "status") == "running" } ?: jList.firstOrNull()
+            listOf(bList, sList, cObj, cbList, runningOrLatest ?: JsonObject())
         }, object : Api.Callback<List<Any>> {
             @Suppress("UNCHECKED_CAST")
             override fun onSuccess(r: List<Any>) {
@@ -94,6 +102,10 @@ class AdminInstitutesActivity : BaseActivity() {
                 sessions = r[1] as List<JsonObject>
                 cacheStats = r[2] as JsonObject
                 customBatches = r[3] as List<Pair<Int, String>>
+                val restored = r[4] as JsonObject
+                if (restored.has("job_id") && (Models.str(restored, "status") == "running" || activeExtractJob == null)) {
+                    activeExtractJob = restored
+                }
                 loading = false
             }
             override fun onError(e: Api.ApiException) {
@@ -134,9 +146,14 @@ class AdminInstitutesActivity : BaseActivity() {
         })
     }
 
-    private fun startExtraction(sessionId: Int, courseId: String = "", forceRefresh: Boolean = false) {
+    private fun startExtraction(
+        sessionId: Int,
+        courseId: String = "",
+        courseIds: List<String>? = null,
+        forceRefresh: Boolean = false,
+    ) {
         busy = true
-        run(Api.Job { Api.adminInstituteStartExtract(sessionId, courseId, forceRefresh) }, object : Api.Callback<JsonObject> {
+        run(Api.Job { Api.adminInstituteStartExtract(sessionId, courseId, courseIds, forceRefresh) }, object : Api.Callback<JsonObject> {
             override fun onSuccess(r: JsonObject) {
                 busy = false
                 val j = r.getAsJsonObject("job")
@@ -153,18 +170,39 @@ class AdminInstitutesActivity : BaseActivity() {
         })
     }
 
+    private fun openBatchExtractPicker(sessionId: Int, instituteName: String) {
+        extractPickerLoading = true
+        toast("Fetching available batches...")
+        run(Api.Job { Api.adminInstituteSessionBatches(sessionId, true) }, object : Api.Callback<JsonObject> {
+            override fun onSuccess(r: JsonObject) {
+                extractPickerLoading = false
+                val list = (r.getAsJsonArray("batches") ?: JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+                if (list.isEmpty()) {
+                    toast("No batches found in $instituteName")
+                } else {
+                    extractPickerSession = Triple(sessionId, instituteName, list)
+                }
+            }
+            override fun onError(e: Api.ApiException) {
+                extractPickerLoading = false
+                if (e.unauthorized) toLogin() else toast(e.message ?: "Could not fetch batches.")
+            }
+        })
+    }
+
     private fun connectAndExtract(doneMsg: String, job: Api.Job<JsonObject>) {
         busy = true
         run(job, object : Api.Callback<JsonObject> {
             override fun onSuccess(r: JsonObject) {
                 busy = false
                 toast(doneMsg)
-                val ej = r.getAsJsonObject("extract_job")
-                if (ej != null) {
-                    activeExtractJob = ej
-                    showExtractDialog = true
-                }
                 loadAll(true)
+                val sessObj = r.getAsJsonObject("session")
+                if (sessObj != null) {
+                    val sid = Models.num(sessObj, "id")
+                    val nm = Models.str(sessObj, "institute_name").ifEmpty { "Institute" }
+                    if (sid > 0) openBatchExtractPicker(sid, nm)
+                }
             }
             override fun onError(e: Api.ApiException) {
                 busy = false
@@ -600,16 +638,19 @@ class AdminInstitutesActivity : BaseActivity() {
                                         contentPadding = PaddingValues(vertical = 8.dp),
                                     ) { Text("Folders & Videos", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                     OutlinedButton(
-                                        onClick = { startExtraction(sid, cid, false) },
+                                        onClick = { startExtraction(sid, cid, null, false) },
                                         enabled = !busy,
                                         shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                     ) { Text("Extract", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     OutlinedButton(
                                         onClick = { editBatch = b },
                                         enabled = !busy,
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 7.dp),
                                     ) { Text("Edit", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                     OutlinedButton(
                                         onClick = {
@@ -623,8 +664,16 @@ class AdminInstitutesActivity : BaseActivity() {
                                         },
                                         enabled = !busy,
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 7.dp),
                                     ) { Text(if (hidden) "Unhide" else "Hide", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                    OutlinedButton(
+                                        onClick = { deleteBatchTarget = b },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 7.dp),
+                                    ) { Text("Delete", color = cs.error, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
@@ -655,8 +704,8 @@ class AdminInstitutesActivity : BaseActivity() {
                                     Text("$scope • $lbl", color = cs.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Button(
-                                    onClick = { startExtraction(sid, "", false) },
-                                    enabled = !busy && active,
+                                    onClick = { openBatchExtractPicker(sid, nm) },
+                                    enabled = !busy && !extractPickerLoading && active,
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 ) { Text("Extract", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
@@ -903,6 +952,101 @@ class AdminInstitutesActivity : BaseActivity() {
                     }) { Text(if (mode == 1 && !otpSent) "Send OTP" else "Connect") }
                 },
                 dismissButton = { TextButton(onClick = { addInstitute = null }) { Text("Cancel") } },
+            )
+        }
+
+
+        // ================= SELECT BATCHES TO EXTRACT DIALOG =================
+        extractPickerSession?.let { (sid, instName, availBatches) ->
+            val pickedIds = remember(sid, availBatches) { mutableStateListOf<String>() }
+            AlertDialog(
+                onDismissRequest = { extractPickerSession = null },
+                title = {
+                    Column {
+                        Text("Select Batches to Extract", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        Text("$instName • ${availBatches.size} batches available", color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                text = {
+                    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    pickedIds.clear()
+                                    availBatches.forEach { b ->
+                                        val c = Models.str(b, "course_id")
+                                        if (c.isNotEmpty()) pickedIds.add(c)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(vertical = 6.dp),
+                            ) { Text("Select All (${availBatches.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            OutlinedButton(
+                                onClick = { pickedIds.clear() },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(vertical = 6.dp),
+                            ) { Text("Clear", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        }
+                        availBatches.forEach { b ->
+                            val cid = Models.str(b, "course_id")
+                            val bname = Models.str(b, "name").ifEmpty { cid }
+                            val sel = pickedIds.contains(cid)
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (sel) cs.primary else cs.surfaceVariant.copy(alpha = 0.7f))
+                                    .clickable { if (sel) pickedIds.remove(cid) else pickedIds.add(cid) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    (if (sel) "✓  " else "") + bname,
+                                    color = if (sel) Color.White else cs.onSurface,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { extractPickerSession = null }) { Text("Cancel") }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = pickedIds.isNotEmpty(),
+                        onClick = {
+                            val chosen = pickedIds.toList()
+                            extractPickerSession = null
+                            startExtraction(sid, "", chosen, false)
+                        },
+                    ) { Text("Extract (${pickedIds.size})") }
+                },
+            )
+        }
+
+        // ================= DELETE LIVE BATCH CONFIRM DIALOG =================
+        deleteBatchTarget?.let { b ->
+            val sid = Models.num(b, "session_id")
+            val cid = Models.str(b, "course_id")
+            val bname = Models.str(b, "name")
+            AlertDialog(
+                onDismissRequest = { deleteBatchTarget = null },
+                title = { Text("Delete this batch?", fontWeight = FontWeight.ExtraBold) },
+                text = { Text("'$bname' will be removed from Admin & Student lists along with its cached video URLs and folders.") },
+                dismissButton = { TextButton(onClick = { deleteBatchTarget = null }) { Text("Cancel") } },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            deleteBatchTarget = null
+                            doAction("Batch deleted!", true) { Api.adminInstituteDeleteBatch(sid, cid) }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = Color.White),
+                    ) { Text("Delete") }
+                },
             )
         }
 

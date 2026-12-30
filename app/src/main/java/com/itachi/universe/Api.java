@@ -61,6 +61,7 @@ public final class Api {
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     private static SharedPreferences prefs;
+    private static SharedPreferences backupPrefs;
     private static String baseUrl = DEFAULT_BASE_URL;
     private static String adminToken;
     private static String premiumToken;
@@ -77,12 +78,28 @@ public final class Api {
         } catch (Exception e) {
             prefs = ctx.getSharedPreferences("secure_fallback", Context.MODE_PRIVATE);
         }
-        baseUrl = prefs.getString("base_url", DEFAULT_BASE_URL);
+        backupPrefs = ctx.getSharedPreferences("admin_session_persist", Context.MODE_PRIVATE);
+        baseUrl = prefs.getString("base_url", null);
+        if (baseUrl == null || baseUrl.isEmpty()) baseUrl = backupPrefs.getString("base_url", DEFAULT_BASE_URL);
         if (baseUrl == null || baseUrl.contains("itachi-backend.onrender.com")) {
             baseUrl = DEFAULT_BASE_URL;
             prefs.edit().putString("base_url", baseUrl).apply();
+            backupPrefs.edit().putString("base_url", baseUrl).commit();
         }
         adminToken = prefs.getString("admin_token", null);
+        if (adminToken == null || adminToken.isEmpty()) {
+            adminToken = backupPrefs.getString("admin_token", null);
+            if (adminToken != null && !adminToken.isEmpty()) {
+                prefs.edit().putString("admin_token", adminToken).apply();
+            }
+        }
+        String savedPw = prefs.getString("admin_pw", null);
+        if ((savedPw == null || savedPw.isEmpty()) && backupPrefs != null) {
+            String bpw = backupPrefs.getString("admin_pw", null);
+            if (bpw != null && !bpw.isEmpty()) {
+                prefs.edit().putString("admin_pw", bpw).apply();
+            }
+        }
         premiumToken = prefs.getString("premium_token", null);
     }
 
@@ -410,8 +427,11 @@ public final class Api {
         body.addProperty("device_id", DeviceId.get(appCtx));   // the server only lets the owner's phone in
         JsonObject data = call("POST", "/admin/login", body).getAsJsonObject();
         adminToken = data.get("token").getAsString();
-        // Kept (encrypted) so the admin session renews itself and never logs the owner out.
+        // Kept in both EncryptedSharedPreferences and synchronous backup so low-RAM restarts never log out.
         prefs.edit().putString("admin_token", adminToken).putString("admin_pw", password).apply();
+        if (backupPrefs != null) {
+            backupPrefs.edit().putString("admin_token", adminToken).putString("admin_pw", password).putString("base_url", baseUrl).commit();
+        }
     }
 
     public static int adminClearStreamUrls() throws ApiException {
@@ -473,12 +493,16 @@ public final class Api {
     public static void adminLogout() {
         adminToken = null;
         prefs.edit().remove("admin_token").remove("admin_pw").apply();
+        if (backupPrefs != null) {
+            backupPrefs.edit().remove("admin_token").remove("admin_pw").commit();
+        }
     }
 
     /** Quietly signs in again with the remembered admin code. true = renewed, false = refused, null = no connection. */
     private static Boolean renewAdmin() {
         String pw = prefs.getString("admin_pw", null);
-        if (pw == null) return false;
+        if ((pw == null || pw.isEmpty()) && backupPrefs != null) pw = backupPrefs.getString("admin_pw", null);
+        if (pw == null || pw.isEmpty()) return false;
         try {
             adminLogin(pw);
             return true;
@@ -1084,10 +1108,30 @@ public final class Api {
     }
 
 
-    public static JsonObject adminInstituteStartExtract(int sessionId, String courseId, boolean forceRefresh) throws ApiException {
+    public static JsonObject adminInstituteSessionBatches(int sessionId, boolean refresh) throws ApiException {
+        return call("GET", "/admin/institutes/sessions/" + sessionId + "/batches?refresh=" + (refresh ? "true" : "false"), null, 90).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteDeleteBatch(int sessionId, String courseId) throws ApiException {
         JsonObject b = new JsonObject();
         b.addProperty("session_id", sessionId);
         b.addProperty("course_id", courseId == null ? "" : courseId.trim());
+        return call("POST", "/admin/institutes/batch/delete", b, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteStartExtract(int sessionId, String courseId, boolean forceRefresh) throws ApiException {
+        return adminInstituteStartExtract(sessionId, courseId, null, forceRefresh);
+    }
+
+    public static JsonObject adminInstituteStartExtract(int sessionId, String courseId, java.util.List<String> courseIds, boolean forceRefresh) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("session_id", sessionId);
+        b.addProperty("course_id", courseId == null ? "" : courseId.trim());
+        if (courseIds != null && !courseIds.isEmpty()) {
+            JsonArray arr = new JsonArray();
+            for (String cid : courseIds) arr.add(cid);
+            b.add("course_ids", arr);
+        }
         b.addProperty("force_refresh", forceRefresh);
         return call("POST", "/admin/institutes/extract/start", b, 45).getAsJsonObject();
     }
@@ -1114,6 +1158,7 @@ public final class Api {
         b.addProperty("api_url", apiUrl == null ? "" : apiUrl.trim());
         b.addProperty("email", email == null ? "" : email.trim());
         b.addProperty("password", password == null ? "" : password.trim());
+        b.addProperty("auto_extract", false);
         return call("POST", "/admin/institutes/appx/login/password", b, 60).getAsJsonObject();
     }
 
@@ -1131,6 +1176,7 @@ public final class Api {
         b.addProperty("api_url", apiUrl == null ? "" : apiUrl.trim());
         b.addProperty("mobile", mobile == null ? "" : mobile.trim());
         b.addProperty("otp", otp == null ? "" : otp.trim());
+        b.addProperty("auto_extract", false);
         return call("POST", "/admin/institutes/appx/login/otp/verify", b, 60).getAsJsonObject();
     }
 
@@ -1140,6 +1186,7 @@ public final class Api {
         b.addProperty("api_url", apiUrl == null ? "" : apiUrl.trim());
         b.addProperty("userid", userid == null ? "" : userid.trim());
         b.addProperty("token", token == null ? "" : token.trim());
+        b.addProperty("auto_extract", false);
         return call("POST", "/admin/institutes/appx/login/token", b, 60).getAsJsonObject();
     }
 
