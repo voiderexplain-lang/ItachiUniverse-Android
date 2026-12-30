@@ -159,6 +159,7 @@ public final class Models {
     public static class AdminKey {
         public String key, deviceId, note, status, expiresAt;
         public int daysLeft;
+        public List<Integer> batchIds = new ArrayList<>();
 
         public static AdminKey from(JsonObject j) {
             AdminKey k = new AdminKey();
@@ -168,6 +169,11 @@ public final class Models {
             k.status = str(j, "status");
             k.expiresAt = str(j, "expires_at");
             k.daysLeft = j.has("days_left") && !j.get("days_left").isJsonNull() ? j.get("days_left").getAsInt() : 0;
+            if (j.has("batch_ids") && j.get("batch_ids").isJsonArray()) {
+                for (JsonElement el : j.getAsJsonArray("batch_ids")) {
+                    try { k.batchIds.add(el.getAsInt()); } catch (Exception ignored) {}
+                }
+            }
             return k;
         }
     }

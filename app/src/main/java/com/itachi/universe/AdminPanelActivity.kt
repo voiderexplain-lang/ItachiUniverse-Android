@@ -36,6 +36,9 @@ class AdminPanelActivity : BaseActivity() {
     private var stats by mutableStateOf<Models.AdminStats?>(null)
     private var keys by mutableStateOf<List<Models.AdminKey>>(emptyList())
     private var devices by mutableStateOf<List<JsonObject>>(emptyList())
+    private var adminBatches by mutableStateOf<List<Pair<Int, String>>>(emptyList())
+    private var keyBatchesMap by mutableStateOf<Map<String, List<Int>>>(emptyMap())
+    private var userTxts by mutableStateOf<List<JsonObject>>(emptyList())
     private var loading by mutableStateOf(true)
     private var error by mutableStateOf<String?>(null)
     private var query by mutableStateOf("")
@@ -65,17 +68,39 @@ class AdminPanelActivity : BaseActivity() {
         loading = true
         error = null
         val q = query.trim()
-        run(Api.Job<Triple<Models.AdminStats, List<Models.AdminKey>, List<JsonObject>>> {
+        run(Api.Job<List<Any>> {
             val s = Api.adminStats()
             val k = Api.adminKeys(q)
             val dArr = try { Api.adminDevices() } catch (_: Exception) { JsonArray() }
             val dList = dArr.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
-            Triple(s, k, dList)
-        }, object : Api.Callback<Triple<Models.AdminStats, List<Models.AdminKey>, List<JsonObject>>> {
-            override fun onSuccess(r: Triple<Models.AdminStats, List<Models.AdminKey>, List<JsonObject>>) {
-                stats = r.first
-                keys = r.second
-                devices = r.third
+            val cArr = try { Api.adminContent() } catch (_: Exception) { JsonArray() }
+            val bList = cArr.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val o = el.asJsonObject
+                val id = Models.num(o, "id")
+                val nm = Models.str(o, "name")
+                val cat = Models.str(o, "category").ifEmpty { "courses" }
+                if (id > 0 && nm.isNotEmpty() && !nm.startsWith("__direct__") && cat == "courses") id to nm else null
+            }
+            val kbObj = try { Api.adminKeyBatchesMap() } catch (_: Exception) { JsonObject() }
+            val kbMap = mutableMapOf<String, List<Int>>()
+            kbObj.entrySet().forEach { (keyStr, el) ->
+                if (el.isJsonArray) {
+                    kbMap[keyStr] = el.asJsonArray.mapNotNull { runCatching { it.asInt }.getOrNull() }
+                }
+            }
+            val tArr = try { Api.adminTxtHistory() } catch (_: Exception) { JsonArray() }
+            val tList = tArr.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+            listOf(s, k, dList, bList, kbMap, tList)
+        }, object : Api.Callback<List<Any>> {
+            @Suppress("UNCHECKED_CAST")
+            override fun onSuccess(r: List<Any>) {
+                stats = r[0] as Models.AdminStats
+                keys = r[1] as List<Models.AdminKey>
+                devices = r[2] as List<JsonObject>
+                adminBatches = r[3] as List<Pair<Int, String>>
+                keyBatchesMap = r[4] as Map<String, List<Int>>
+                userTxts = r[5] as List<JsonObject>
                 loading = false
             }
             override fun onError(e: Api.ApiException) {
@@ -101,11 +126,13 @@ class AdminPanelActivity : BaseActivity() {
     private fun Root(glassOn: Boolean) {
         val cs = MaterialTheme.colorScheme
         var showCreate by remember { mutableStateOf(false) }
-        var approveTarget by remember { mutableStateOf<String?>(null) }
+        var approveTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // (deviceId, modelName)
         var showNotice by remember { mutableStateOf(false) }
         var confirmClearUrls by remember { mutableStateOf(false) }
         var changeDeviceFor by remember { mutableStateOf<Models.AdminKey?>(null) }
+        var editBatchesFor by remember { mutableStateOf<Models.AdminKey?>(null) }
         var deleteKeyFor by remember { mutableStateOf<Models.AdminKey?>(null) }
+        var showUserTxts by remember { mutableStateOf(false) }
 
         var firstSearch by remember { mutableStateOf(true) }
         LaunchedEffect(query) {
@@ -143,6 +170,10 @@ class AdminPanelActivity : BaseActivity() {
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
                             MenuRow("Live Institutes & AppX", "Thumbnails, rename, hide/unhide, order & sync", R.drawable.m_folder_multiple_outline, Color(0xFFDC2626)) {
                                 startActivity(Intent(this@AdminPanelActivity, AdminInstitutesActivity::class.java))
+                            }
+                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
+                            MenuRow("User Extracted TXTs (${userTxts.size})", "View & decrypt TXT files with Device / Chrome ID", R.drawable.m_file_pdf_box, Color(0xFFF97316)) {
+                                showUserTxts = true
                             }
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
                             MenuRow("Tests & VVI Bank", "Upload direct MCQ tests & VVI sets", R.drawable.m_book_open_variant_outline, Color(0xFF0EA5E9)) {
@@ -195,23 +226,43 @@ class AdminPanelActivity : BaseActivity() {
                         }
                     }
 
-                    // 4. New / Seen Devices (1-Tap Approve with Batch Picker)
-                    if (devices.isNotEmpty()) {
-                        item(key = "dev_hdr") {
-                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "Recent Devices (${devices.size})",
-                                    color = cs.onSurface,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontFamily = DisplayFont,
-                                    modifier = Modifier.weight(1f),
-                                )
+                    // 4. Real Android Devices Only (with real hardware model + 1-Tap Approve & Clean Web Ghosts)
+                    item(key = "dev_hdr") {
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Android Devices (${devices.size})",
+                                color = cs.onSurface,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = DisplayFont,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = {
+                                run(Api.Job { Api.adminClearWebDevices() }, object : Api.Callback<JsonObject> {
+                                    override fun onSuccess(r: JsonObject) {
+                                        toast("Cleaned ${Models.num(r, "removed")} web ghost entries")
+                                        load()
+                                    }
+                                    override fun onError(e: Api.ApiException) { toast(e.message ?: "Failed") }
+                                })
+                            }) {
+                                Text("Clean Web", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
-                        items(devices.take(15), key = { "dev_${Models.str(it, "device_id")}" }) { dev ->
+                    }
+                    if (devices.isEmpty()) {
+                        item(key = "dev_empty") {
+                            Text(
+                                "No real Android APK devices waiting for approval yet.",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                        }
+                    } else {
+                        items(devices.take(20), key = { "dev_${Models.str(it, "device_id")}" }) { dev ->
                             val did = Models.str(dev, "device_id")
-                            val mdl = Models.str(dev, "model").ifEmpty { "Android Device" }
+                            val mdl = Models.str(dev, "model")
                             val nm = Models.str(dev, "name")
                             val approved = Models.bool(dev, "approved")
                             val shape = RoundedCornerShape(20.dp)
@@ -221,14 +272,24 @@ class AdminPanelActivity : BaseActivity() {
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(did, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
                                     Text(
-                                        if (nm.isNotEmpty()) "$nm • $mdl" else mdl,
-                                        color = cs.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        if (nm.isNotEmpty()) "$nm ($mdl)" else mdl,
+                                        color = cs.onSurface,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        did,
+                                        color = cs.primary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
                                     )
                                 }
                                 Button(
-                                    onClick = { approveTarget = did },
+                                    onClick = { approveTarget = did to mdl },
                                     shape = RoundedCornerShape(50),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                     colors = ButtonDefaults.buttonColors(
@@ -236,7 +297,7 @@ class AdminPanelActivity : BaseActivity() {
                                         contentColor = Color.White,
                                     ),
                                 ) {
-                                    Text(if (approved) "Approved ✓" else "Approve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (approved) "Edit / Renew" else "Approve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -292,6 +353,9 @@ class AdminPanelActivity : BaseActivity() {
                         items(keys, key = { it.key }) { k ->
                             KeyCard(
                                 k = k,
+                                assignedBatchIds = keyBatchesMap[k.key] ?: emptyList(),
+                                batchNameMap = adminBatches.toMap(),
+                                onEditBatches = { editBatchesFor = k },
                                 onChangeDevice = { changeDeviceFor = k },
                                 onDelete = { deleteKeyFor = k },
                             )
@@ -302,11 +366,40 @@ class AdminPanelActivity : BaseActivity() {
         }
 
         if (showCreate || approveTarget != null) {
-            val preDev = approveTarget ?: ""
+            val preDev = approveTarget?.first ?: ""
+            val preNote = approveTarget?.second ?: ""
+            val isApprove = approveTarget != null
             CreateKeyDialog(
                 initialDeviceId = preDev,
+                initialNote = preNote,
+                isApproveMode = isApprove,
+                availableBatches = adminBatches,
                 onDismiss = { showCreate = false; approveTarget = null },
-                onCreated = { showCreate = false; approveTarget = null; toast("Approved & Premium activated!"); load() },
+                onCreated = { k ->
+                    showCreate = false
+                    approveTarget = null
+                    copyToClipboard(k.key, "Key generated & copied: ${k.key}")
+                    load()
+                },
+            )
+        }
+        editBatchesFor?.let { k ->
+            EditKeyBatchesDialog(
+                keyObj = k,
+                initialBatchIds = keyBatchesMap[k.key] ?: emptyList(),
+                availableBatches = adminBatches,
+                onDismiss = { editBatchesFor = null },
+                onSaved = {
+                    editBatchesFor = null
+                    toast("Batch access updated!")
+                    load()
+                },
+            )
+        }
+        if (showUserTxts) {
+            UserTxtsDialog(
+                items = userTxts,
+                onDismiss = { showUserTxts = false },
             )
         }
         if (showNotice) {
@@ -490,7 +583,14 @@ class AdminPanelActivity : BaseActivity() {
     }
 
     @Composable
-    private fun KeyCard(k: Models.AdminKey, onChangeDevice: () -> Unit, onDelete: () -> Unit) {
+    private fun KeyCard(
+        k: Models.AdminKey,
+        assignedBatchIds: List<Int>,
+        batchNameMap: Map<Int, String>,
+        onEditBatches: () -> Unit,
+        onChangeDevice: () -> Unit,
+        onDelete: () -> Unit,
+    ) {
         val cs = MaterialTheme.colorScheme
         val shape = RoundedCornerShape(22.dp)
         var menuOpen by remember { mutableStateOf(false) }
@@ -519,6 +619,7 @@ class AdminPanelActivity : BaseActivity() {
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text("Copy key") }, onClick = { menuOpen = false; copyToClipboard(k.key, "Key copied.") })
+                        DropdownMenuItem(text = { Text("Edit Batch Access", fontWeight = FontWeight.Bold) }, onClick = { menuOpen = false; onEditBatches() })
                         DropdownMenuItem(text = { Text("Extend 30 days") }, onClick = {
                             menuOpen = false
                             change(Api.Job { Api.extendKey(k.key, 30); null }, "Extended by 30 days.")
@@ -536,6 +637,8 @@ class AdminPanelActivity : BaseActivity() {
             val line = if ("active" == k.status) "${k.daysLeft} days left  \u2022  until ${date(k.expiresAt)}" else "Expires ${date(k.expiresAt)}"
             Text(line, color = cs.onSurfaceVariant, fontSize = 12.sp)
             Text("Device ${k.deviceId}", color = cs.onSurfaceVariant, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            val accessLabel = if (assignedBatchIds.isEmpty()) "All Courses" else assignedBatchIds.joinToString(", ") { batchNameMap[it] ?: "Batch #$it" }
+            Text("Access: $accessLabel", color = cs.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             if (!k.note.isNullOrEmpty()) {
                 Text(k.note, color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             }
@@ -592,16 +695,27 @@ class AdminPanelActivity : BaseActivity() {
     }
 
     @Composable
-    private fun CreateKeyDialog(initialDeviceId: String = "", onDismiss: () -> Unit, onCreated: (Models.AdminKey) -> Unit) {
+    private fun CreateKeyDialog(
+        initialDeviceId: String = "",
+        initialNote: String = "",
+        isApproveMode: Boolean = false,
+        availableBatches: List<Pair<Int, String>> = emptyList(),
+        onDismiss: () -> Unit,
+        onCreated: (Models.AdminKey) -> Unit,
+    ) {
         val cs = MaterialTheme.colorScheme
         var device by remember(initialDeviceId) { mutableStateOf(initialDeviceId) }
         var days by remember { mutableStateOf("30") }
-        var note by remember { mutableStateOf("") }
-        val courseBatches = remember { Catalog.batches.filter { !it.isDirectRoot() } }
+        var note by remember(initialNote) { mutableStateOf(initialNote) }
         val pickedBatches = remember { mutableStateListOf<Int>() }
+        val batchesList = remember(availableBatches) {
+            if (availableBatches.isNotEmpty()) availableBatches
+            else Catalog.batches.filter { !it.isDirectRoot() }.map { it.id to it.name }
+        }
+
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("New key", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            title = { Text(if (isApproveMode) "Approve & Generate Key" else "New Key", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -636,20 +750,35 @@ class AdminPanelActivity : BaseActivity() {
                         label = { Text("Student name or note (optional)") }, placeholder = { Text("Rahul, batch 1") },
                         singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
                     )
-                    if (courseBatches.isNotEmpty()) {
-                        Text("Allow Batches (blank = ALL Courses):", color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+
+                    Text("Batch Access (select 1 or more, or All):", color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (pickedBatches.isEmpty()) cs.primary else cs.surfaceContainerHighest)
+                            .clickable { pickedBatches.clear() }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            (if (pickedBatches.isEmpty()) "✓  " else "") + "All Courses (Full Access)",
+                            color = if (pickedBatches.isEmpty()) cs.onPrimary else cs.onSurface,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    if (batchesList.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            courseBatches.forEach { cb ->
-                                val sel = pickedBatches.contains(cb.id)
+                            batchesList.forEach { (bid, bname) ->
+                                val sel = pickedBatches.contains(bid)
                                 Box(
                                     Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (sel) cs.primary else cs.surfaceContainerHighest)
-                                        .clickable { if (sel) pickedBatches.remove(cb.id) else pickedBatches.add(cb.id) }
+                                        .clickable { if (sel) pickedBatches.remove(bid) else pickedBatches.add(bid) }
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                 ) {
                                     Text(
-                                        (if (sel) "✓  " else "") + cb.name + (if (cb.price > 0) " (₹${cb.price})" else ""),
+                                        (if (sel) "✓  " else "") + bname,
                                         color = if (sel) cs.onPrimary else cs.onSurface,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -659,6 +788,8 @@ class AdminPanelActivity : BaseActivity() {
                                 }
                             }
                         }
+                    } else {
+                        Text("No courses found yet. Refresh Admin Panel first.", color = cs.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             },
@@ -669,7 +800,11 @@ class AdminPanelActivity : BaseActivity() {
                         val dev = device.trim()
                         val n = days.trim().toIntOrNull() ?: 0
                         if (dev.isEmpty() || n <= 0) { toast("Enter the Device ID and number of days."); return@Button }
-                        run(Api.Job<Models.AdminKey> { Api.createKey(dev, n, note.trim()) }, object : Api.Callback<Models.AdminKey> {
+                        val selList = pickedBatches.toList()
+                        run(Api.Job<Models.AdminKey> {
+                            if (isApproveMode) Api.approveDevice(dev, n, note.trim(), selList)
+                            else Api.createKeyWithBatches(dev, n, note.trim(), selList)
+                        }, object : Api.Callback<Models.AdminKey> {
                             override fun onSuccess(k: Models.AdminKey) { onCreated(k) }
                             override fun onError(e: Api.ApiException) {
                                 if (e.unauthorized) toLogin() else toast(e.message ?: "Failed.")
@@ -679,6 +814,175 @@ class AdminPanelActivity : BaseActivity() {
                     colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                 ) { Text("Generate key") }
             },
+        )
+    }
+
+    @Composable
+    private fun EditKeyBatchesDialog(
+        keyObj: Models.AdminKey,
+        initialBatchIds: List<Int>,
+        availableBatches: List<Pair<Int, String>>,
+        onDismiss: () -> Unit,
+        onSaved: () -> Unit,
+    ) {
+        val cs = MaterialTheme.colorScheme
+        val picked = remember(keyObj.key) { mutableStateListOf<Int>().apply { addAll(initialBatchIds) } }
+        val batchesList = remember(availableBatches) {
+            if (availableBatches.isNotEmpty()) availableBatches
+            else Catalog.batches.filter { !it.isDirectRoot() }.map { it.id to it.name }
+        }
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Edit Batch Access", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${keyObj.key}  •  ${keyObj.deviceId}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = cs.onSurfaceVariant)
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (picked.isEmpty()) cs.primary else cs.surfaceContainerHighest)
+                            .clickable { picked.clear() }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            (if (picked.isEmpty()) "✓  " else "") + "All Courses (Full Access)",
+                            color = if (picked.isEmpty()) cs.onPrimary else cs.onSurface,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    batchesList.forEach { (bid, bname) ->
+                        val sel = picked.contains(bid)
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (sel) cs.primary else cs.surfaceContainerHighest)
+                                .clickable { if (sel) picked.remove(bid) else picked.add(bid) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                (if (sel) "✓  " else "") + bname,
+                                color = if (sel) cs.onPrimary else cs.onSurface,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val selList = picked.toList()
+                        run(Api.Job { Api.updateKeyBatches(keyObj.key, selList) }, object : Api.Callback<JsonObject> {
+                            override fun onSuccess(r: JsonObject) { onSaved() }
+                            override fun onError(e: Api.ApiException) {
+                                if (e.unauthorized) toLogin() else toast(e.message ?: "Update failed.")
+                            }
+                        })
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                ) { Text("Save Access") }
+            },
+        )
+    }
+
+    @Composable
+    private fun UserTxtsDialog(items: List<JsonObject>, onDismiss: () -> Unit) {
+        val cs = MaterialTheme.colorScheme
+        var viewingText by remember { mutableStateOf<Pair<String, String>?>(null) } // (title, content)
+        var loadingId by remember { mutableStateOf<String?>(null) }
+
+        if (viewingText != null) {
+            val (ttl, bodyTxt) = viewingText!!
+            AlertDialog(
+                onDismissRequest = { viewingText = null },
+                title = { Text(ttl, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2) },
+                text = {
+                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        Text(bodyTxt, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { viewingText = null }) { Text("Back") } },
+                confirmButton = {
+                    Button(onClick = { copyToClipboard(bodyTxt, "Decrypted TXT copied!") }) {
+                        Text("Copy All")
+                    }
+                },
+            )
+            return
+        }
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("User Extracted TXTs (${items.size})", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = {
+                if (items.isEmpty()) {
+                    Text("No user-extracted TXT files yet.", color = cs.onSurfaceVariant, fontSize = 12.5.sp)
+                } else {
+                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items.forEach { itObj ->
+                            val jid = Models.str(itObj, "job_id")
+                            val devId = Models.str(itObj, "device_id")
+                            val cType = Models.str(itObj, "client_type").ifEmpty { "Web" }
+                            val inst = Models.str(itObj, "institute_name")
+                            val course = Models.str(itObj, "course_name")
+                            val vCnt = Models.num(itObj, "video_count")
+                            val pCnt = Models.num(itObj, "pdf_count")
+                            val created = Models.str(itObj, "created_at")
+                            val shape = RoundedCornerShape(16.dp)
+
+                            Column(
+                                Modifier.fillMaxWidth().clip(shape).background(cs.surfaceContainerHighest.copy(alpha = 0.55f)).padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(course.ifEmpty { inst }, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("$inst • $vCnt videos, $pCnt PDFs", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                                Text(
+                                    "$cType ID: $devId",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = cs.primary,
+                                )
+                                if (created.isNotEmpty()) {
+                                    Text(created, fontSize = 10.sp, color = cs.onSurfaceVariant)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                    Button(
+                                        onClick = {
+                                            loadingId = jid
+                                            run(Api.Job { Api.adminTxtHistoryDetail(jid, true) }, object : Api.Callback<JsonObject> {
+                                                override fun onSuccess(r: JsonObject) {
+                                                    loadingId = null
+                                                    viewingText = (course.ifEmpty { jid }) to Models.str(r, "txt_content")
+                                                }
+                                                override fun onError(e: Api.ApiException) {
+                                                    loadingId = null
+                                                    toast(e.message ?: "Could not load TXT")
+                                                }
+                                            })
+                                        },
+                                        enabled = loadingId != jid,
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) { Text(if (loadingId == jid) "Loading..." else "Decrypt & View", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                    OutlinedButton(
+                                        onClick = { copyToClipboard(devId, "ID copied: $devId") },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) { Text("Copy ID", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         )
     }
 }

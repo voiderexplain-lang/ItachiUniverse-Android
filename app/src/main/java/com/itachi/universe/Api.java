@@ -507,8 +507,51 @@ public final class Api {
     }
 
     public static JsonArray adminDevices() throws ApiException {
-        JsonElement el = call("GET", "/admin/devices", null, 25);
+        JsonElement el = call("GET", "/admin/devices/android", null, 25);
         return (el != null && el.isJsonArray()) ? el.getAsJsonArray() : new JsonArray();
+    }
+
+    public static JsonObject adminClearWebDevices() throws ApiException {
+        return call("DELETE", "/admin/devices/clear-web", null, 25).getAsJsonObject();
+    }
+
+    public static JsonObject adminKeyBatchesMap() throws ApiException {
+        JsonObject res = call("GET", "/admin/keys/batches-map", null, 25).getAsJsonObject();
+        return res.has("map") && res.get("map").isJsonObject() ? res.getAsJsonObject("map") : new JsonObject();
+    }
+
+    public static Models.AdminKey createKeyWithBatches(String deviceId, int days, String note, java.util.List<Integer> batchIds) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("device_id", deviceId);
+        body.addProperty("days", days);
+        body.addProperty("note", note == null ? "" : note);
+        JsonArray arr = new JsonArray();
+        if (batchIds != null) {
+            for (Integer id : batchIds) arr.add(id);
+        }
+        body.add("batch_ids", arr);
+        return Models.AdminKey.from(call("POST", "/admin/keys/create-with-batches", body).getAsJsonObject());
+    }
+
+    public static JsonObject updateKeyBatches(String key, java.util.List<Integer> batchIds) throws ApiException {
+        JsonObject body = new JsonObject();
+        JsonArray arr = new JsonArray();
+        if (batchIds != null) {
+            for (Integer id : batchIds) arr.add(id);
+        }
+        body.add("batch_ids", arr);
+        return call("POST", "/admin/keys/" + key + "/batches", body, 25).getAsJsonObject();
+    }
+
+    public static JsonArray adminTxtHistory() throws ApiException {
+        JsonObject res = call("GET", "/admin/txt/history", null, 30).getAsJsonObject();
+        return (res.has("items") && res.get("items").isJsonArray()) ? res.getAsJsonArray("items") : new JsonArray();
+    }
+
+    public static JsonObject adminTxtHistoryDetail(String jobId, boolean decrypt) throws ApiException {
+        String jid = "";
+        try { jid = URLEncoder.encode(jobId == null ? "" : jobId.trim(), "UTF-8"); } catch (Exception ignored) {}
+        return call("GET", "/admin/txt/history/" + jid + "?decrypt=" + (decrypt ? "true" : "false"), null, 30).getAsJsonObject();
     }
 
     public static Models.AdminKey approveDevice(String deviceId, int days, String note, java.util.List<Integer> batchIds) throws ApiException {
