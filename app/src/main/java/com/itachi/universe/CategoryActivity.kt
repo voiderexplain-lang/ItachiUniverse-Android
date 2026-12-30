@@ -92,8 +92,14 @@ class CategoryActivity : BaseActivity() {
         val yt = Models.num(item, "yt_flag")
         val type = Models.str(item, "type").uppercase()
         if (type == "PDF") {
-            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.livePdfUrl(sid, cid, iid, title, fw)))) }
-            catch (_: Exception) { toast("Could not open PDF.") }
+            val pdfVaultId = Downloads.liveVaultId(sid, cid, "pdf_$iid")
+            startActivity(
+                Intent(this, PdfActivity::class.java)
+                    .putExtra("id", pdfVaultId)
+                    .putExtra("title", title)
+                    .putExtra("subtitle", courseName)
+                    .putExtra("direct_url", Api.livePdfUrl(sid, cid, iid, title, fw))
+            )
             return
         }
         val vaultId = Downloads.liveVaultId(sid, cid, iid)
@@ -156,51 +162,60 @@ class CategoryActivity : BaseActivity() {
                 val canDownload = allowApp || allowTg
 
                 val studyData = if (catKey == "tests") rememberStudyFolderData(null, null, null) else StudyFolderData(loaded = true)
+                var allAdminLive by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
                 var liveBatches by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
                 var liveNow by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
                 var upcomingLive by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
                 var todayNew by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
                 var announceText by remember { mutableStateOf("") }
                 var announceLink by remember { mutableStateOf("") }
+                var feedLoading by remember { mutableStateOf(catKey in listOf("live", "notice")) }
+                var reloadTick by remember { mutableIntStateOf(0) }
 
-                LaunchedEffect(catKey) {
+                LaunchedEffect(catKey, reloadTick) {
+                    val forceFeed = reloadTick > 0 || catKey == "live"
+                    if (catKey in listOf("live", "notice")) feedLoading = true
                     run(Api.Job {
-                        val bList = if (catKey in listOf("courses", "all", "live")) {
+                        val allLb = if (catKey in listOf("courses", "all", "live")) {
                             try {
-                                val obj = Api.liveBatches(false)
+                                val obj = Api.liveBatches(reloadTick > 0)
                                 val arr = if (obj.has("admin_batches") && obj.get("admin_batches").isJsonArray) obj.getAsJsonArray("admin_batches") else JsonArray()
-                                arr.mapNotNull { el ->
-                                    if (!el.isJsonObject) return@mapNotNull null
-                                    val lb = el.asJsonObject
-                                    val hasParents = (lb.has("parent_batch_ids") && lb.get("parent_batch_ids").isJsonArray && lb.getAsJsonArray("parent_batch_ids").size() > 0) || Models.num(lb, "parent_batch_id") > 0
-                                    val lbCat = Models.str(lb, "category").ifEmpty { "courses" }
-                                    if (!hasParents && (catKey == "all" || lbCat.equals(catKey, ignoreCase = true))) lb else null
-                                }
+                                arr.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
                             } catch (_: Exception) { emptyList() }
                         } else emptyList()
 
+                        val topLb = allLb.filter { lb ->
+                            val hasParents = (lb.has("parent_batch_ids") && lb.get("parent_batch_ids").isJsonArray && lb.getAsJsonArray("parent_batch_ids").size() > 0) || Models.num(lb, "parent_batch_id") > 0
+                            val lbCat = Models.str(lb, "category").ifEmpty { "courses" }
+                            !hasParents && (catKey == "all" || lbCat.equals(catKey, ignoreCase = true))
+                        }
+
                         val feedObj = if (catKey == "live" || catKey == "notice") {
-                            try { Api.liveFeed() } catch (_: Exception) { JsonObject() }
+                            try { Api.liveFeed(forceFeed) } catch (_: Exception) { JsonObject() }
                         } else JsonObject()
 
                         val annObj = if (catKey == "notice") {
                             try { Api.announce() } catch (_: Exception) { JsonObject() }
                         } else JsonObject()
 
-                        listOf(bList, feedObj, annObj)
+                        listOf(allLb, topLb, feedObj, annObj)
                     }, object : Api.Callback<List<Any>> {
                         @Suppress("UNCHECKED_CAST")
                         override fun onSuccess(r: List<Any>) {
-                            liveBatches = r[0] as List<JsonObject>
-                            val f = r[1] as JsonObject
+                            allAdminLive = r[0] as List<JsonObject>
+                            liveBatches = r[1] as List<JsonObject>
+                            val f = r[2] as JsonObject
                             liveNow = (if (f.has("live_now") && f.get("live_now").isJsonArray) f.getAsJsonArray("live_now") else JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
                             upcomingLive = (if (f.has("upcoming_live") && f.get("upcoming_live").isJsonArray) f.getAsJsonArray("upcoming_live") else JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
                             todayNew = (if (f.has("today_new") && f.get("today_new").isJsonArray) f.getAsJsonArray("today_new") else JsonArray()).mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
-                            val ann = r[2] as JsonObject
+                            val ann = r[3] as JsonObject
                             announceText = Models.str(ann, "text")
                             announceLink = Models.str(ann, "link")
+                            feedLoading = false
                         }
-                        override fun onError(e: Api.ApiException) {}
+                        override fun onError(e: Api.ApiException) {
+                            feedLoading = false
+                        }
                     })
                 }
                 val allInCat = remember(Catalog.batches.size, catKey) {
@@ -263,6 +278,19 @@ class CategoryActivity : BaseActivity() {
                                 fontFamily = DisplayFont,
                                 modifier = Modifier.weight(1f),
                             )
+                            if (catKey in listOf("live", "notice", "courses", "all")) {
+                                Text(
+                                    if (feedLoading) "..." else "Refresh",
+                                    color = cs.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(cs.primaryContainer.copy(alpha = 0.7f))
+                                        .clickable(enabled = !feedLoading) { reloadTick++ }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
                             if (canDownload && filtered.isNotEmpty()) {
                                 val label = if (selectMode) {
                                     if (selectedBatchIds.isEmpty()) "Cancel" else "${selectedBatchIds.size} Selected"
@@ -307,7 +335,13 @@ class CategoryActivity : BaseActivity() {
                             val hasLiveFeed = catKey == "live" && (liveNow.isNotEmpty() || upcomingLive.isNotEmpty())
                             val hasNoticeFeed = catKey == "notice" && (announceText.isNotEmpty() || todayNew.isNotEmpty())
                             val filteredLiveBatches = if (q.isEmpty()) liveBatches else liveBatches.filter { Models.str(it, "name").lowercase().contains(q) || Models.str(it, "institute_name").lowercase().contains(q) }
-                            if (filtered.isEmpty() && filteredDirect.isEmpty() && filteredTests.isEmpty() && filteredLiveBatches.isEmpty() && !hasLiveFeed && !hasNoticeFeed) {
+                            if (feedLoading && filtered.isEmpty() && filteredDirect.isEmpty() && filteredTests.isEmpty() && filteredLiveBatches.isEmpty() && !hasLiveFeed && !hasNoticeFeed) {
+                                item(key = "feed_loading") {
+                                    Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(color = cs.primary)
+                                    }
+                                }
+                            } else if (filtered.isEmpty() && filteredDirect.isEmpty() && filteredTests.isEmpty() && filteredLiveBatches.isEmpty() && !hasLiveFeed && !hasNoticeFeed) {
                                 item(key = "empty") {
                                     Column(
                                         Modifier.fillMaxWidth().padding(top = 36.dp)
@@ -345,6 +379,8 @@ class CategoryActivity : BaseActivity() {
                                                     Column(Modifier.weight(1f)) {
                                                         Text(Models.str(lv, "title"), color = cs.onSurface, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                         Text("${Models.str(lv, "institute_name")} • ${Models.str(lv, "course_name")}", color = cs.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        val st = Models.str(lv, "scheduled_at")
+                                                        if (st.isNotEmpty()) Text(st, color = cs.primary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                                     }
                                                     Surface(color = cs.primary, shape = RoundedCornerShape(50)) {
                                                         Text("JOIN LIVE", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
@@ -564,12 +600,23 @@ class CategoryActivity : BaseActivity() {
                                 filtered.forEach { (idx, b) ->
                                     item(key = "cf_${b.id}") {
                                         val sel = selectedBatchIds.contains(b.id)
+                                        val linkedForBatch = allAdminLive.filter { lb ->
+                                            var m = Models.num(lb, "parent_batch_id") == b.id
+                                            if (!m && lb.has("parent_batch_ids") && lb.get("parent_batch_ids").isJsonArray) {
+                                                for (pe in lb.getAsJsonArray("parent_batch_ids")) {
+                                                    if (runCatching { pe.asInt }.getOrNull() == b.id) { m = true; break }
+                                                }
+                                            }
+                                            m
+                                        }
+                                        val totalFoldersCnt = b.subjects.size + linkedForBatch.size
+                                        val totalFilesCnt = b.lectures() + linkedForBatch.sumOf { Models.num(it, "extracted_count") }
                                         val fPills = buildList {
                                             if (b.isNew) add("NEW")
                                             if (b.price > 0) add("₹${b.price}")
                                             if ("admin".equals(b.visibility, true)) add("PRIVATE")
-                                            add("${b.subjects.size} folders")
-                                            add("${b.lectures()} files")
+                                            add("$totalFoldersCnt folders")
+                                            add("$totalFilesCnt files")
                                         }
                                         Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                                             FolderCard(

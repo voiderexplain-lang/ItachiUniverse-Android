@@ -79,7 +79,7 @@ class SubjectsActivity : BaseActivity() {
                                     }
                                 }
                                 if (match) lb else null
-                            }
+                            }.sortedWith(compareBy({ Models.num(it, "sort_order") }, { Models.str(it, "name").lowercase() }))
                         }, object : Api.Callback<List<JsonObject>> {
                             override fun onSuccess(r: List<JsonObject>) { linkedLive = r }
                             override fun onError(e: Api.ApiException) {}

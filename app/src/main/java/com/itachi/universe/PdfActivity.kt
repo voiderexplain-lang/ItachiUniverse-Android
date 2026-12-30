@@ -30,12 +30,14 @@ class PdfActivity : BaseActivity() {
         val id = intent.getIntExtra("id", -1)
         val title = intent.getStringExtra("title") ?: "PDF"
         val subtitle = intent.getStringExtra("subtitle") ?: ""
+        val directUrl = intent.getStringExtra("direct_url") ?: ""
         val dark = UI.dark(this)
         edgeToEdge(dark)
         val glassOn = LiquidFx.enabled(this)
 
         val pdfPanel = PdfPanel(this, id, title, true).also {
             it.setSubtitle(subtitle)
+            if (directUrl.isNotEmpty()) it.setDirectUrl(directUrl)
             it.setOnDownload { saver.launch(it.fileName()) }
             panel = it
         }

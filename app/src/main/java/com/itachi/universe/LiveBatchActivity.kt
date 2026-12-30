@@ -25,9 +25,9 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.itachi.universe.ui.*
 
-/** Native student viewer for AppX / Live Institute batches inside the Admin App.
- *  Supports DB-first folder navigation, Play in PlayerActivity, Offline Video Download,
- *  PDF open, and direct WhatsApp/Telegram/Web LINK cards. */
+/** Native viewer for AppX / Live Institute batches inside the Admin App.
+ *  Supports 0ms DB-first folder tree navigation, Play in PlayerActivity, Offline Video Download,
+ *  built-in native PdfActivity viewer, and direct WhatsApp/Telegram/Web LINK cards. */
 class LiveBatchActivity : BaseActivity() {
 
     private var sessionId = 0
@@ -74,20 +74,28 @@ class LiveBatchActivity : BaseActivity() {
         }
     }
 
-    private fun filterLiveItems(arr: JsonArray): List<JsonObject> {
-        return arr.mapNotNull { el ->
+    private fun organizeItems(arr: JsonArray): List<JsonObject> {
+        val raw = arr.mapNotNull { el ->
             if (!el.isJsonObject) return@mapNotNull null
             val o = el.asJsonObject
             val t = Models.str(o, "type").uppercase()
             val nm = Models.str(o, "title").trim().lowercase()
             if (t == "FOLDER" && nm == "home") null else o
         }
+        // Organize cleanly: Folders first (by sort_order then title), then Files/Videos/Links (by sort_order)
+        return raw.sortedWith(
+            compareBy<JsonObject>(
+                { if (Models.str(it, "type").equals("FOLDER", ignoreCase = true)) 0 else 1 },
+                { Models.num(it, "sort_order") },
+                { if (Models.str(it, "type").equals("FOLDER", ignoreCase = true)) Models.str(it, "title").lowercase() else "" },
+            )
+        )
     }
 
     private fun loadFolder(parentId: String, refresh: Boolean) {
         if (!refresh) {
             val hit = treeCache[parentId]
-            if (hit != null) {
+            if (!hit.isNullOrEmpty()) {
                 itemsList = hit
                 loading = false
                 if (treeLoaded) return
@@ -106,19 +114,37 @@ class LiveBatchActivity : BaseActivity() {
                         val fObj = treeRes.getAsJsonObject("folders")
                         for ((pid, el) in fObj.entrySet()) {
                             if (el.isJsonArray) {
-                                treeCache[pid] = filterLiveItems(el.asJsonArray)
+                                val organized = organizeItems(el.asJsonArray)
+                                if (organized.isNotEmpty()) {
+                                    treeCache[pid] = organized
+                                }
                             }
                         }
-                        treeLoaded = true
-                        val treeHit = treeCache[parentId]
-                        if (treeHit != null) return@Job treeHit
+                        if (treeCache.isNotEmpty()) {
+                            treeLoaded = true
+                            val treeHit = treeCache[parentId]
+                            if (!treeHit.isNullOrEmpty()) return@Job treeHit
+                        }
                     }
                 } catch (_: Exception) {}
             }
-            val res = Api.liveFolder(sessionId, courseId, parentId, if (parentId == "-1") fwHint else "", refresh)
-            val arr = if (res.has("items") && res.get("items").isJsonArray) res.getAsJsonArray("items") else JsonArray()
-            val list = filterLiveItems(arr)
-            treeCache[parentId] = list
+
+            var res = Api.liveFolder(sessionId, courseId, parentId, if (parentId == "-1") fwHint else "", refresh)
+            var arr = if (res.has("items") && res.get("items").isJsonArray) res.getAsJsonArray("items") else JsonArray()
+            var list = organizeItems(arr)
+
+            // Fallback to subject-wise mode ("0") if root returned empty with fwHint="1"
+            if (list.isEmpty() && parentId == "-1" && fwHint != "0") {
+                try {
+                    res = Api.liveFolder(sessionId, courseId, "-1", "0", refresh)
+                    arr = if (res.has("items") && res.get("items").isJsonArray) res.getAsJsonArray("items") else JsonArray()
+                    list = organizeItems(arr)
+                } catch (_: Exception) {}
+            }
+
+            if (list.isNotEmpty()) {
+                treeCache[parentId] = list
+            }
             list
         }, object : Api.Callback<List<JsonObject>> {
             override fun onSuccess(r: List<JsonObject>) {
@@ -139,7 +165,6 @@ class LiveBatchActivity : BaseActivity() {
         val yt = Models.num(item, "yt_flag")
         val vaultId = Downloads.liveVaultId(sessionId, courseId, iid)
 
-        // If already downloaded offline, play instantly from vault!
         if (Downloads.has(this, vaultId)) {
             startActivity(
                 Intent(this, PlayerActivity::class.java)
@@ -225,7 +250,12 @@ class LiveBatchActivity : BaseActivity() {
                     }
                 } else if (itemsList.isEmpty()) {
                     item(key = "emp") {
-                        Text("No items inside this folder.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+                        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("No items inside this folder.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                            OutlinedButton(onClick = { loadFolder(curNode.first, true) }) {
+                                Text("Reload from Server", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 } else {
                     items(itemsList, key = { "li_${Models.str(it, "id")}_${Models.str(it, "type")}" }) { itObj ->
@@ -287,7 +317,23 @@ class LiveBatchActivity : BaseActivity() {
                             }
                             "PDF", "TEST", "IMAGE" -> {
                                 Row(
-                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(14.dp),
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape)
+                                        .clickable {
+                                            if (type == "IMAGE" && url.startsWith("http")) {
+                                                openExternal(url)
+                                            } else {
+                                                val pdfVaultId = Downloads.liveVaultId(sessionId, courseId, "pdf_$iid")
+                                                val pdfUrl = Api.livePdfUrl(sessionId, courseId, iid, title, fw)
+                                                startActivity(
+                                                    Intent(this@LiveBatchActivity, PdfActivity::class.java)
+                                                        .putExtra("id", pdfVaultId)
+                                                        .putExtra("title", title)
+                                                        .putExtra("subtitle", courseName)
+                                                        .putExtra("direct_url", pdfUrl)
+                                                )
+                                            }
+                                        }
+                                        .padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -301,9 +347,19 @@ class LiveBatchActivity : BaseActivity() {
                                     }
                                     Button(
                                         onClick = {
-                                            val openU = if (type == "IMAGE" && url.startsWith("http")) url
-                                            else Api.livePdfUrl(sessionId, courseId, iid, title, fw)
-                                            openExternal(openU)
+                                            if (type == "IMAGE" && url.startsWith("http")) {
+                                                openExternal(url)
+                                            } else {
+                                                val pdfVaultId = Downloads.liveVaultId(sessionId, courseId, "pdf_$iid")
+                                                val pdfUrl = Api.livePdfUrl(sessionId, courseId, iid, title, fw)
+                                                startActivity(
+                                                    Intent(this@LiveBatchActivity, PdfActivity::class.java)
+                                                        .putExtra("id", pdfVaultId)
+                                                        .putExtra("title", title)
+                                                        .putExtra("subtitle", courseName)
+                                                        .putExtra("direct_url", pdfUrl)
+                                                )
+                                            }
                                         },
                                         shape = RoundedCornerShape(50),
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -311,7 +367,6 @@ class LiveBatchActivity : BaseActivity() {
                                 }
                             }
                             else -> {
-                                // VIDEO / LIVE with Play + Offline Download
                                 val vaultId = Downloads.liveVaultId(sessionId, courseId, iid)
                                 val isDownloaded = remember(tick, vaultId) { Downloads.has(this@LiveBatchActivity, vaultId) }
                                 val dlPct = remember(tick, vaultId) { Downloads.progress(vaultId) }

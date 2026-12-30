@@ -1244,7 +1244,11 @@ public final class Api {
     }
 
     public static JsonObject liveFeed() throws ApiException {
-        return call("GET", "/api/live/feed", null, 30).getAsJsonObject();
+        return liveFeed(false);
+    }
+
+    public static JsonObject liveFeed(boolean refresh) throws ApiException {
+        return call("GET", "/api/live/feed?refresh=" + (refresh ? "true" : "false"), null, 30).getAsJsonObject();
     }
 
 

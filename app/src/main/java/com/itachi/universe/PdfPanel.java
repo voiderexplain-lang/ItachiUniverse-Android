@@ -65,6 +65,7 @@ public class PdfPanel extends LinearLayout {
     private Runnable onClose;
     private TextView offlineBtn;
     private String subtitle = "";
+    private String directUrl = "";
     private final Runnable dim = () -> { if (handle != null && !dragging) handle.animate().alpha(0.4f).setDuration(300).start(); };
 
     public PdfPanel(BaseActivity host, int lectureId, String title, boolean toolbar) {
@@ -104,6 +105,7 @@ public class PdfPanel extends LinearLayout {
     public void setOnDownload(Runnable r) { onDownload = r; }
     public void setOnClose(Runnable r) { onClose = r; }
     public void setSubtitle(String s) { subtitle = s == null ? "" : s; }
+    public void setDirectUrl(String u) { directUrl = u == null ? "" : u.trim(); }
 
     /** "Offline" saves the PDF inside the app (private, works without internet); tapping again removes it. */
     private void refreshOffline() {
@@ -151,6 +153,9 @@ public class PdfPanel extends LinearLayout {
                     throw new Api.ApiException("Could not read the saved PDF.");
                 }
                 return data;
+            }
+            if (directUrl != null && !directUrl.isEmpty()) {
+                return Api.download(directUrl, null);
             }
             Models.PlaySource src = Api.playSource(lectureId, "pdf");
             return Api.download(MediaLinks.directPdfUrl(src.url), src.headers);
