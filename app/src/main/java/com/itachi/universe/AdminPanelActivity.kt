@@ -141,6 +141,10 @@ class AdminPanelActivity : BaseActivity() {
                                 startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java))
                             }
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
+                            MenuRow("Live Institutes & AppX", "Thumbnails, rename, hide/unhide, order & sync", R.drawable.m_folder_multiple_outline, Color(0xFFDC2626)) {
+                                startActivity(Intent(this@AdminPanelActivity, AdminInstitutesActivity::class.java))
+                            }
+                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
                             MenuRow("Tests & VVI Bank", "Upload direct MCQ tests & VVI sets", R.drawable.m_book_open_variant_outline, Color(0xFF0EA5E9)) {
                                 startActivity(Intent(this@AdminPanelActivity, AdminStudyActivity::class.java))
                             }

@@ -10,6 +10,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         Api.init(this);
+        Access.premium = Api.hasPremiumToken() || Api.hasAdminSession();
         RemoteConfig.init(this);
         SharedPreferences p = getSharedPreferences("ui", MODE_PRIVATE);
         boolean dark = p.getBoolean("dark", true);

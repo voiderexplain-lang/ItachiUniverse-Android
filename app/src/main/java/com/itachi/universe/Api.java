@@ -925,6 +925,109 @@ public final class Api {
         }
     }
 
+
+    // ---------- Live Institutes & AppX Admin Controls ----------
+    public static JsonObject adminInstituteSessions() throws ApiException {
+        return call("GET", "/admin/institutes/sessions?scope=all", null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteBatches(boolean refresh) throws ApiException {
+        return call("GET", "/admin/institutes/batches?refresh=" + (refresh ? "true" : "false"), null, 90).getAsJsonObject();
+    }
+
+    public static JsonObject adminSaveInstituteBatchMeta(
+            int sessionId,
+            String courseId,
+            String customName,
+            String thumbUrl,
+            String category,
+            boolean hidden,
+            int sortOrder,
+            int price,
+            boolean isNew
+    ) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("session_id", sessionId);
+        b.addProperty("course_id", courseId == null ? "" : courseId);
+        b.addProperty("custom_name", customName == null ? "" : customName.trim());
+        b.addProperty("thumb_url", thumbUrl == null ? "" : thumbUrl.trim());
+        b.addProperty("category", (category == null || category.trim().isEmpty()) ? "courses" : category.trim());
+        b.addProperty("hidden", hidden);
+        b.addProperty("sort_order", sortOrder);
+        b.addProperty("price", Math.max(0, price));
+        b.addProperty("is_new", isNew);
+        return call("POST", "/admin/institutes/batch-meta", b, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminResetInstituteBatchMeta(int sessionId, String courseId) throws ApiException {
+        String cid = "";
+        try { cid = URLEncoder.encode(courseId == null ? "" : courseId, "UTF-8"); } catch (Exception ignored) {}
+        return call("DELETE", "/admin/institutes/batch-meta?session_id=" + sessionId + "&course_id=" + cid, null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteToggleSession(int sessionId) throws ApiException {
+        return call("POST", "/admin/institutes/sessions/" + sessionId + "/toggle", null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteDeleteSession(int sessionId) throws ApiException {
+        return call("DELETE", "/admin/institutes/sessions/" + sessionId, null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteSyncNow() throws ApiException {
+        return call("POST", "/admin/institutes/sync-now", null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteCacheStats() throws ApiException {
+        return call("GET", "/admin/institutes/cache/stats", null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteClearCache(boolean clearDbVideos, boolean clearDbFolders) throws ApiException {
+        String qs = "?clear_db_videos=" + (clearDbVideos ? "true" : "false")
+                + "&clear_db_folders=" + (clearDbFolders ? "true" : "false");
+        return call("POST", "/admin/institutes/cache/clear" + qs, null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteDirectory(String q) throws ApiException {
+        String enc = "";
+        try { enc = URLEncoder.encode(q == null ? "" : q.trim(), "UTF-8"); } catch (Exception ignored) {}
+        return call("GET", "/api/appx/directory?q=" + enc + "&offset=0&limit=40", null, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteLoginPassword(String name, String apiUrl, String email, String password) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("institute_name", name == null ? "" : name.trim());
+        b.addProperty("api_url", apiUrl == null ? "" : apiUrl.trim());
+        b.addProperty("email", email == null ? "" : email.trim());
+        b.addProperty("password", password == null ? "" : password.trim());
+        return call("POST", "/admin/institutes/appx/login/password", b, 60).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteLoginOtpSend(String name, String apiUrl, String mobile) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("institute_name", name == null ? "" : name.trim());
+        b.addProperty("api_url", apiUrl == null ? "" : apiUrl.trim());
+        b.addProperty("mobile", mobile == null ? "" : mobile.trim());
+        return call("POST", "/admin/institutes/appx/login/otp/send", b, 60).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteLoginOtpVerify(String name, String apiUrl, String mobile, String otp) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("institute_name", name == null ? "" : name.trim());
+        b.addProperty("api_url", apiUrl == null ? "" : apiUrl.trim());
+        b.addProperty("mobile", mobile == null ? "" : mobile.trim());
+        b.addProperty("otp", otp == null ? "" : otp.trim());
+        return call("POST", "/admin/institutes/appx/login/otp/verify", b, 60).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteLoginToken(String name, String apiUrl, String userid, String token) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("institute_name", name == null ? "" : name.trim());
+        b.addProperty("api_url", apiUrl == null ? "" : apiUrl.trim());
+        b.addProperty("userid", userid == null ? "" : userid.trim());
+        b.addProperty("token", token == null ? "" : token.trim());
+        return call("POST", "/admin/institutes/appx/login/token", b, 60).getAsJsonObject();
+    }
+
     // ---------- plumbing ----------
     private static JsonElement call(String method, String path, JsonObject body) throws ApiException {
         return call(method, path, body, 60);
@@ -937,13 +1040,13 @@ public final class Api {
 
     private static JsonElement call(String method, String path, JsonObject body, int timeoutSeconds, boolean renewed)
             throws ApiException {
-        boolean isAdmin = path.startsWith("/admin");
-        String token = isAdmin ? adminToken : premiumToken;
+        boolean isAdmin = path.startsWith("/admin") || path.startsWith("/api/appx/directory");
+        String token = isAdmin ? adminToken : (premiumToken != null ? premiumToken : adminToken);
 
         Request.Builder rb = new Request.Builder().url(baseUrl + path);
         if (token != null) rb.header("Authorization", "Bearer " + token);
         if (adminToken != null && !adminToken.isEmpty()) rb.header("X-Admin-Token", adminToken);
-        if (path.startsWith("/study") && appCtx != null) rb.header("X-Device-Id", DeviceId.get(appCtx));
+        if ((path.startsWith("/study") || path.startsWith("/api/")) && appCtx != null) rb.header("X-Device-Id", DeviceId.get(appCtx));
         String payload = body == null ? "{}" : body.toString();
         switch (method) {
             case "GET": rb.get(); break;
@@ -1020,13 +1123,22 @@ public final class Api {
 
     private static byte[] download(String url, Map<String, String> headers, boolean renewed) throws ApiException {
         Request.Builder rb = new Request.Builder().url(url);
-        for (Map.Entry<String, String> e : headers.entrySet()) rb.header(e.getKey(), e.getValue());
-        OkHttpClient c = client.newBuilder().callTimeout(90, TimeUnit.SECONDS).build();
+        boolean hasUa = false;
+        if (headers != null) {
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                rb.header(e.getKey(), e.getValue());
+                if ("User-Agent".equalsIgnoreCase(e.getKey())) hasUa = true;
+            }
+        }
+        if (!hasUa) {
+            rb.header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
+        }
+        OkHttpClient c = client.newBuilder().callTimeout(90, TimeUnit.SECONDS).followRedirects(true).build();
         try (Response r = c.newCall(rb.build()).execute()) {
             if (r.code() == 401) {
                 Boolean ok = renewed ? Boolean.FALSE : renewToken();
                 if (ok == null) throw new ApiException("Cannot reach the server. Check your internet and try again.");
-                if (ok && headers.containsKey("Authorization")) {
+                if (ok && headers != null && headers.containsKey("Authorization")) {
                     Map<String, String> h2 = new HashMap<>(headers);
                     h2.putAll(authHeaders());
                     return download(url, h2, true);
@@ -1034,12 +1146,26 @@ public final class Api {
                 clearPremium();
                 throw new ApiException("Your premium key is no longer valid.", true);
             }
-            if (r.code() != 200 || r.body() == null) {
-                throw new ApiException("This link is not a direct PDF file, so it cannot be shown here.");
+            if (!r.isSuccessful() || r.body() == null) {
+                throw new ApiException("Could not load PDF (HTTP " + r.code() + "). Please check the PDF link.");
             }
             byte[] b = r.body().bytes();
-            boolean isPdf = b.length > 4 && b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46;
-            if (!isPdf) throw new ApiException("This link is not a direct PDF file, so it cannot be shown here.");
+            int pdfOffset = -1;
+            int scanMax = Math.min(b.length - 4, 1024);
+            for (int i = 0; i <= scanMax; i++) {
+                if (b[i] == 0x25 && b[i + 1] == 0x50 && b[i + 2] == 0x44 && b[i + 3] == 0x46) {
+                    pdfOffset = i;
+                    break;
+                }
+            }
+            if (pdfOffset < 0) {
+                throw new ApiException("This link is not a direct PDF file, so it cannot be shown here.");
+            }
+            if (pdfOffset > 0) {
+                byte[] trimmed = new byte[b.length - pdfOffset];
+                System.arraycopy(b, pdfOffset, trimmed, 0, trimmed.length);
+                return trimmed;
+            }
             return b;
         } catch (IOException e) {
             throw new ApiException("Could not load this PDF. Check your internet and try again.");

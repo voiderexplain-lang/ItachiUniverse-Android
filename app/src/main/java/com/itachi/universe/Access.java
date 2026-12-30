@@ -10,7 +10,12 @@ public final class Access {
 
     public static boolean premium = false;
 
-    public static boolean isDemo() { return !premium; }
+    public static boolean isDemo() {
+        if (!premium && (Api.hasPremiumToken() || Api.hasAdminSession())) {
+            premium = true;
+        }
+        return !premium;
+    }
 
     public static void showPremiumRequired(Activity a) {
         new GlassDialog.Builder(a)
