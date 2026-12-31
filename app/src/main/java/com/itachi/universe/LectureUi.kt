@@ -3,6 +3,7 @@ package com.itachi.universe
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -206,10 +207,18 @@ fun Modifier.cardSurface(shape: androidx.compose.ui.graphics.Shape): Modifier {
     val cs = MaterialTheme.colorScheme
     val light = cs.background.red > 0.5f
     return this
-        .then(if (light) Modifier.shadow(5.dp, shape, ambientColor = Color(0x33A3122A), spotColor = Color(0x33A3122A)) else Modifier)
+        .then(if (light) Modifier.shadow(9.dp, shape, ambientColor = Color(0x3A96A0B8), spotColor = Color(0x3A96A0B8)) else Modifier)
         .clip(shape)
-        .background(cs.surfaceContainerHigh)
-        .outlined(shape)
+        .background(
+            if (light) Brush.linearGradient(listOf(Color.White, Color(0xFFFAFBFD)))
+            else Brush.linearGradient(listOf(cs.surfaceContainerHigh, cs.surfaceContainerHigh))
+        )
+        .border(
+            width = 1.2.dp,
+            brush = if (light) Brush.linearGradient(listOf(Color.White, Color(0xFFE3E7F2)))
+            else Brush.linearGradient(listOf(cs.outlineVariant.copy(alpha = 0.6f), cs.outlineVariant.copy(alpha = 0.25f))),
+            shape = shape,
+        )
 }
 
 /** Three-way switch such as All / Video / PDF. */

@@ -281,7 +281,12 @@ class LiveBatchActivity : BaseActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Box(
-                                        Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.14f)),
+                                        Modifier.size(width = 4.dp, height = 38.dp).clip(RoundedCornerShape(50)).background(cs.primary)
+                                    )
+                                    Box(
+                                        Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(
+                                            if (cs.background.red > 0.5f) Color(0xFFEEF0F6) else cs.primary.copy(alpha = 0.14f)
+                                        ),
                                         contentAlignment = Alignment.Center,
                                     ) { MIcon(R.drawable.m_folder_outline, cs.primary, 22.dp) }
                                     Column(Modifier.weight(1f)) {

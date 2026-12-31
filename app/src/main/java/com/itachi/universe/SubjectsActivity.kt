@@ -115,9 +115,14 @@ class SubjectsActivity : BaseActivity() {
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         Box(
-                                            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary),
+                                            Modifier.size(width = 4.dp, height = 40.dp).clip(RoundedCornerShape(50)).background(cs.primary)
+                                        )
+                                        Box(
+                                            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(
+                                                if (cs.background.red > 0.5f) Color(0xFFEEF0F6) else cs.primary.copy(alpha = 0.18f)
+                                            ),
                                             contentAlignment = Alignment.Center,
-                                        ) { MIcon(R.drawable.m_folder_outline, Color.White, 22.dp) }
+                                        ) { MIcon(R.drawable.m_folder_outline, cs.primary, 22.dp) }
                                         Column(Modifier.weight(1f)) {
                                             Text(nm, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             Text(

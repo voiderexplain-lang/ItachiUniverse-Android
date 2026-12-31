@@ -116,8 +116,21 @@ fun InfoPill(text: String, strong: Boolean = false) {
 @Composable
 private fun ArrowButton() {
     val cs = MaterialTheme.colorScheme
-    Box(Modifier.size(38.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
-        MIcon(com.itachi.universe.R.drawable.m_chevron_right, cs.onPrimary, 22.dp)
+    val light = cs.background.red > 0.5f
+    Box(
+        Modifier
+            .size(38.dp)
+            .then(if (light) Modifier.shadow(6.dp, CircleShape, ambientColor = Color(0x369AA3B8), spotColor = Color(0x369AA3B8)) else Modifier)
+            .clip(CircleShape)
+            .background(if (light) Color.White else cs.primary.copy(alpha = 0.22f))
+            .border(
+                1.dp,
+                if (light) Brush.linearGradient(listOf(Color.White, Color(0xFFDDE2EE))) else Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.5f), cs.primary.copy(alpha = 0.2f))),
+                CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        MIcon(com.itachi.universe.R.drawable.m_chevron_right, cs.primary, 20.dp)
     }
 }
 
@@ -126,10 +139,18 @@ private fun Modifier.cardLook(shape: androidx.compose.ui.graphics.Shape): Modifi
     val cs = MaterialTheme.colorScheme
     val light = cs.background.red > 0.5f
     return this
-        .then(if (light) Modifier.shadow(6.dp, shape, ambientColor = Color(0x33A3122A), spotColor = Color(0x33A3122A)) else Modifier)
+        .then(if (light) Modifier.shadow(9.dp, shape, ambientColor = Color(0x3A96A0B8), spotColor = Color(0x3A96A0B8)) else Modifier)
         .clip(shape)
-        .background(cs.surfaceContainerHigh)
-        .outlined(shape)
+        .background(
+            if (light) Brush.linearGradient(listOf(Color.White, Color(0xFFFAFBFD)))
+            else Brush.linearGradient(listOf(cs.surfaceContainerHigh, cs.surfaceContainerHigh))
+        )
+        .border(
+            width = 1.2.dp,
+            brush = if (light) Brush.linearGradient(listOf(Color.White, Color(0xFFE3E7F2)))
+            else Brush.linearGradient(listOf(cs.outlineVariant.copy(alpha = 0.6f), cs.outlineVariant.copy(alpha = 0.25f))),
+            shape = shape,
+        )
 }
 
 /**
@@ -171,18 +192,25 @@ fun FolderCard(
         }
     } else {
         Row(
-            modifier.fillMaxWidth().springClick(onClick).cardLook(shape).padding(12.dp),
+            modifier.fillMaxWidth().springClick(onClick).cardLook(shape).padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
-                Modifier.size(60.dp).clip(RoundedCornerShape(20.dp)).background(
-                    Brush.linearGradient(listOf(tint, Color(tint.red * 0.6f, tint.green * 0.6f, tint.blue * 0.6f, 1f)))
+                Modifier
+                    .size(width = 4.5.dp, height = 42.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Brush.verticalGradient(listOf(Color(0xFFEF2348), cs.primary)))
+            )
+            Box(
+                Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(
+                    if (cs.background.red > 0.5f) Color(0xFFEEF0F6)
+                    else cs.primary.copy(alpha = 0.18f)
                 ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (leadingText != null) Text(leadingText, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont)
-                else MIcon(icon, Color.White, 28.dp)
+                if (leadingText != null) Text(leadingText, color = cs.primary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont)
+                else MIcon(icon, cs.primary, 24.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont,

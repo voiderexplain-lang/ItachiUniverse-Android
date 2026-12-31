@@ -30,7 +30,7 @@ data class AccentPreset(
 )
 
 val AccentPresets = listOf(
-    AccentPreset("red", "Crimson Red", Color(0xFFE53950), Color(0xFF4A0D16), Color(0xFFFFD9DC), Color(0xFFC8102E), Color(0xFFFFDAD9), Color(0xFF410006)),
+    AccentPreset("red", "Crimson Red", Color(0xFFE53950), Color(0xFF4A0D16), Color(0xFFFFD9DC), Color(0xFFD6183A), Color(0xFFFFDAD9), Color(0xFF410006)),
     AccentPreset("ocean", "Ocean Blue", Color(0xFF3B82F6), Color(0xFF102A54), Color(0xFFD6E6FF), Color(0xFF1D4ED8), Color(0xFFDBEAFE), Color(0xFF0A1E46)),
     AccentPreset("emerald", "Emerald Green", Color(0xFF10B981), Color(0xFF063B2B), Color(0xFFCFFAEA), Color(0xFF047857), Color(0xFFD1FAE5), Color(0xFF022C22)),
     AccentPreset("violet", "Royal Purple", Color(0xFFA855F7), Color(0xFF341457), Color(0xFFEFDBFF), Color(0xFF7E22CE), Color(0xFFF3E8FF), Color(0xFF2B084D)),
@@ -76,19 +76,19 @@ private fun buildLightScheme(a: AccentPreset): ColorScheme = lightColorScheme(
     secondaryContainer = a.lightContainer,
     onSecondaryContainer = a.lightOnContainer,
     tertiary = Color(0xFF745B2F),
-    background = Color(0xFFF3ECEC),
+    background = Color(0xFFF3F4F8),
     onBackground = Color(0xFF1F1A1B),
-    surface = Color(0xFFF3ECEC),
+    surface = Color(0xFFF3F4F8),
     onSurface = Color(0xFF1F1A1B),
-    surfaceVariant = Color(0xFFE6D9DA),
+    surfaceVariant = Color(0xFFEEF0F6),
     onSurfaceVariant = Color(0xFF51474A),
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color.White,
     surfaceContainer = Color.White,
     surfaceContainerHigh = Color.White,
-    surfaceContainerHighest = Color(0xFFE6D9DA),
+    surfaceContainerHighest = Color(0xFFEEF0F6),
     outline = Color(0xFF7D6F72),
-    outlineVariant = Color(0xFFCDBDBF),
+    outlineVariant = Color(0xFFE3E7F0),
     error = Color(0xFFBA1A1A),
 )
 
