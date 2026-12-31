@@ -73,6 +73,16 @@ public final class Thumbs {
         load(c, proxy, id, version);
     }
 
+
+    /** Loads any relative backend thumbnail path (e.g. /api/live/batch-thumb?... or /thumb/default?...) with disk+memory cache. */
+    public static void loadPathBitmap(Context c, String cacheKey, String path, java.util.function.Consumer<Bitmap> cb) {
+        if (cacheKey == null || cacheKey.isEmpty() || path == null || path.isEmpty()) return;
+        ImageView proxy = new ImageView(c) {
+            @Override public void setImageBitmap(Bitmap b) { if (b != null) cb.accept(b); }
+        };
+        fetch(c, proxy, cacheKey.replaceAll("[^A-Za-z0-9_.-]", "_"), path, false);
+    }
+
     /** A rounded picture tile for a folder. Returns [fallback] when the folder has no custom thumbnail. */
     public static android.view.View folderTile(Context c, android.view.View fallback, String kind, int id, String version,
                                                int wDp, int hDp) {

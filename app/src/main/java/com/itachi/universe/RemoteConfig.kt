@@ -162,6 +162,8 @@ object RemoteConfig {
 
     @JvmStatic fun enablePlayer2(): Boolean = bool("enable_player2", true)
     @JvmStatic fun defaultPlayerMode(): String = str("default_player_mode", "ask")
+    @JvmStatic fun defaultThumbUrl(): String = str("default_video_thumb_url", "")
+    @JvmStatic fun defaultThumbV(): String = str("default_thumb_v", "")
     @JvmStatic fun forcePlayerMode(): Boolean = bool("force_player_mode", false)
 
     @JvmStatic fun enableDownloader(): Boolean = bool("enable_downloader", true)

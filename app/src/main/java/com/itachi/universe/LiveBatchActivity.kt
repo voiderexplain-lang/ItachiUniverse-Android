@@ -1,10 +1,12 @@
 package com.itachi.universe
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -225,6 +229,13 @@ class LiveBatchActivity : BaseActivity() {
         val cs = MaterialTheme.colorScheme
         val curNode = folderStack.lastOrNull() ?: ("-1" to courseName)
         val tick = dlTick.value
+        val defThumbV = remember { RemoteConfig.defaultThumbV().ifEmpty { if (RemoteConfig.defaultThumbUrl().isNotEmpty()) "def" else "" } }
+        var defThumbBmp by remember(defThumbV) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(defThumbV) {
+            if (defThumbV.isNotEmpty()) {
+                Thumbs.loadPathBitmap(this@LiveBatchActivity, "def_thumb_$defThumbV", "/thumb/default?v=$defThumbV") { defThumbBmp = it }
+            }
+        }
         BackHandler { goBack() }
 
         ScreenScaffold(glassOn, instituteName.ifEmpty { "Live Course" }, curNode.second, { goBack() }) { pad ->
@@ -376,9 +387,22 @@ class LiveBatchActivity : BaseActivity() {
                                 val isDownloaded = remember(tick, vaultId) { Downloads.has(this@LiveBatchActivity, vaultId) }
                                 val dlPct = remember(tick, vaultId) { Downloads.progress(vaultId) }
                                 Column(
-                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(14.dp),
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    if (defThumbBmp != null) {
+                                        Box(
+                                            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp))
+                                                .clickable { playLiveItem(itObj) }
+                                        ) {
+                                            Image(
+                                                bitmap = defThumbBmp!!.asImageBitmap(),
+                                                contentDescription = title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                    }
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Box(
                                             Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(alpha = 0.14f)),

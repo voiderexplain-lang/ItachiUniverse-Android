@@ -468,9 +468,18 @@ class CategoryActivity : BaseActivity() {
                                         val inst = Models.str(lb, "institute_name")
                                         val extCnt = Models.num(lb, "extracted_count")
                                         val fw = Models.str(lb, "folder_wise_course").ifEmpty { "1" }
+                                        val tv = Models.str(lb, "thumb_v").ifEmpty { RemoteConfig.defaultThumbV() }
                                         item(key = "clb_${sid}_$cid") {
-                                            val shape = RoundedCornerShape(22.dp)
-                                            Row(
+                                            val ctx = LocalContext.current
+                                            val shape = RoundedCornerShape(24.dp)
+                                            var lbBmp by remember(sid, cid, tv) { mutableStateOf<Bitmap?>(null) }
+                                            LaunchedEffect(sid, cid, tv) {
+                                                if (tv.isNotEmpty()) {
+                                                    val path = "/api/live/batch-thumb?session_id=$sid&course_id=${java.net.URLEncoder.encode(cid, "UTF-8")}&v=$tv"
+                                                    Thumbs.loadPathBitmap(ctx, "lb_${sid}_${cid}_$tv", path) { lbBmp = it }
+                                                }
+                                            }
+                                            Column(
                                                 Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).cardSurface(shape)
                                                     .clickable {
                                                         startActivity(
@@ -482,19 +491,34 @@ class CategoryActivity : BaseActivity() {
                                                                 .putExtra("fw_hint", fw)
                                                         )
                                                     }
-                                                    .padding(14.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
-                                                Box(
-                                                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary),
-                                                    contentAlignment = Alignment.Center,
-                                                ) { MIcon(R.drawable.m_folder_outline, Color.White, 22.dp) }
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(nm, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                    Text(inst + (if (extCnt > 0) " • $extCnt videos" else ""), color = cs.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                if (lbBmp != null) {
+                                                    Image(
+                                                        bitmap = lbBmp!!.asImageBitmap(),
+                                                        contentDescription = nm,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp)),
+                                                    )
                                                 }
-                                                Text("›", color = cs.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    if (lbBmp == null) {
+                                                        Box(
+                                                            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) { MIcon(R.drawable.m_folder_outline, Color.White, 22.dp) }
+                                                    }
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(nm, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                        Text(inst + (if (extCnt > 0) " • $extCnt videos" else ""), color = cs.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                    Text("›", color = cs.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
                                     }

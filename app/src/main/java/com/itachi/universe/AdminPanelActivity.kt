@@ -4,12 +4,14 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -141,46 +143,395 @@ class AdminPanelActivity : BaseActivity() {
             load()
         }
 
-        Box(Modifier.fillMaxSize().background(cs.background)) {
-            ScreenScaffold(glassOn, "Owner", "Admin Panel", { finish() }) { pad ->
-                LazyColumn(
-                    Modifier.fillMaxSize().imePadding(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp, end = 16.dp,
-                        top = pad.calculateTopPadding(), bottom = 48.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+        var adminTab by remember { mutableIntStateOf(0) } // 0=Dashboard, 1=Students, 2=Content, 3=System
+        var studentSubTab by remember { mutableIntStateOf(0) } // 0=Keys, 1=Devices
+        var keyFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Active, 2=Expiring(<=7d), 3=Expired/Revoked
+
+        // Fix 0-stats bug: fall back to live computed counts from loaded keys list
+        val computedActive = keys.count { !it.revoked && it.daysLeft > 0 }
+        val computedExpired = keys.count { it.revoked || it.daysLeft <= 0 }
+        val displayActive = maxOf(stats?.active ?: 0, computedActive)
+        val displayTotal = maxOf(stats?.total ?: 0, keys.size)
+        val displayExpired = maxOf(stats?.expired ?: 0, computedExpired)
+        val pendingDevicesCount = devices.count { !Models.bool(it, "approved") }
+
+        val filteredKeys = remember(keys, keyFilter) {
+            when (keyFilter) {
+                1 -> keys.filter { !it.revoked && it.daysLeft > 0 }
+                2 -> keys.filter { !it.revoked && it.daysLeft in 1..7 }
+                3 -> keys.filter { it.revoked || it.daysLeft <= 0 }
+                else -> keys
+            }
+        }
+
+        Column(Modifier.fillMaxSize().background(cs.background)) {
+            // ===== CLEAN STICKY TOP BAR (Zero overlap with scrolled content) =====
+            Surface(
+                color = cs.surfaceContainerHigh,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // 1. Minimalist Key Status Strip (NO Revenue / Orders)
-                    item(key = "key_stats") {
-                        val s = stats
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatPill("Active Keys", "${s?.active ?: 0}", Color(0xFF10B981), Modifier.weight(1f))
-                            StatPill("Total Keys", "${s?.total ?: 0}", cs.primary, Modifier.weight(1f))
-                            StatPill("Expired", "${s?.expired ?: 0}", Color(0xFFF59E0B), Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(cs.primary)
+                            .clickable { finish() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MIcon(R.drawable.m_arrow_left, Color.White, 20.dp)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Admin Studio",
+                            color = cs.onSurface,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = DisplayFont,
+                            maxLines = 1,
+                        )
+                        Text(
+                            "Owner Command Center",
+                            color = cs.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                    Surface(
+                        color = cs.surfaceVariant.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !loading) { load() },
+                    ) {
+                        Text(
+                            if (loading) "..." else "Sync",
+                            color = cs.onSurface,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        )
+                    }
+                    Surface(
+                        color = cs.primary,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { showCreate = true },
+                    ) {
+                        Text(
+                            "+ Key",
+                            color = Color.White,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+
+            // ===== MAIN WORKSPACE BODY =====
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth().imePadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (error != null) {
+                    item(key = "err_banner") {
+                        val eshape = RoundedCornerShape(16.dp)
+                        Row(
+                            Modifier.fillMaxWidth().clip(eshape).background(cs.error.copy(alpha = 0.12f)).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(error ?: "", color = cs.error, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { load() }) { Text("Retry", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+
+                // ===================== TAB 0: DASHBOARD =====================
+                if (adminTab == 0) {
+                    item(key = "kpi_grid") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                StatPill("Active Keys", "$displayActive", Color(0xFF10B981), Modifier.weight(1f).clickable { adminTab = 1; studentSubTab = 0; keyFilter = 1 })
+                                StatPill("Devices", "${devices.size}", cs.primary, Modifier.weight(1f).clickable { adminTab = 1; studentSubTab = 1 })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                StatPill("Courses", "${adminBatches.size}", Color(0xFF0EA5E9), Modifier.weight(1f).clickable {
+                                    startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java))
+                                })
+                                StatPill("Expired / Revoked", "$displayExpired", Color(0xFFF59E0B), Modifier.weight(1f).clickable { adminTab = 1; studentSubTab = 0; keyFilter = 3 })
+                            }
                         }
                     }
 
-                    // 2. Content & Study Group
-                    item(key = "grp_content") {
-                        MenuGroup("CONTENT & STUDY") {
-                            MenuRow("Content Manager", "Folders, direct files, order & NEW tags", R.drawable.m_folder_outline, Color(0xFFE53955)) {
-                                startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java))
+                    if (pendingDevicesCount > 0) {
+                        item(key = "pending_alert") {
+                            val pshape = RoundedCornerShape(20.dp)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(pshape)
+                                    .background(cs.primary.copy(alpha = 0.10f))
+                                    .border(1.dp, cs.primary.copy(alpha = 0.25f), pshape)
+                                    .clickable { adminTab = 1; studentSubTab = 1 }
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("$pendingDevicesCount New Android Device(s) Waiting", color = cs.primary, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("Tap to review and approve access in 1 tap", color = cs.onSurfaceVariant, fontSize = 11.5.sp)
+                                }
+                                Text("Review ›", color = cs.primary, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+
+                    item(key = "qa_hdr") {
+                        Text(
+                            "QUICK ACTIONS",
+                            color = cs.onSurfaceVariant,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                        )
+                    }
+
+                    item(key = "qa_grid") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DashCard("Live & AppX", "Manage batches & sync", R.drawable.m_folder_multiple_outline, cs.primary, Modifier.weight(1f)) {
+                                    startActivity(Intent(this@AdminPanelActivity, AdminInstitutesActivity::class.java))
+                                }
+                                DashCard("Content", "Courses & folders", R.drawable.m_folder_outline, Color(0xFF0EA5E9), Modifier.weight(1f)) {
+                                    startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java))
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DashCard("App Control", "UI, thumbs & flags", R.drawable.m_cog_outline, Color(0xFF8B5CF6), Modifier.weight(1f)) {
+                                    startActivity(Intent(this@AdminPanelActivity, AdminAppControlActivity::class.java))
+                                }
+                                DashCard("Notice", "Home banner alert", R.drawable.m_information_outline, Color(0xFFF59E0B), Modifier.weight(1f)) {
+                                    showNotice = true
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "dash_shortcuts") {
+                        MenuGroup("OPERATIONS") {
+                            MenuRow("Student Keys ($displayTotal)", "$displayActive active • Tap to manage access", R.drawable.m_key_variant, Color(0xFF10B981)) {
+                                adminTab = 1; studentSubTab = 0
                             }
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
-                            MenuRow("Live Institutes & AppX", "Thumbnails, rename, hide/unhide, order & sync", R.drawable.m_folder_multiple_outline, Color(0xFFDC2626)) {
-                                startActivity(Intent(this@AdminPanelActivity, AdminInstitutesActivity::class.java))
-                            }
-                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
-                            MenuRow("User Extracted TXTs (${userTxts.size})", "View & decrypt TXT files with Device / Chrome ID", R.drawable.m_file_pdf_box, Color(0xFFF97316)) {
-                                showUserTxts = true
-                            }
-                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
-                            MenuRow("Tests & VVI Bank", "Upload direct MCQ tests & VVI sets", R.drawable.m_book_open_variant_outline, Color(0xFF0EA5E9)) {
+                            MenuRow("Tests & VVI Bank", "Upload MCQ tests & VVI sets", R.drawable.m_book_open_variant_outline, Color(0xFF0EA5E9)) {
                                 startActivity(Intent(this@AdminPanelActivity, AdminStudyActivity::class.java))
                             }
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
-                            MenuRow("Sync Telegram Topics", "Manually pull latest videos on demand", R.drawable.m_download, Color(0xFF10B981)) {
+                            MenuRow("Live Server Console", "Logs & remote commands", R.drawable.m_shield_account_outline, Color(0xFFEC4899)) {
+                                startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java))
+                            }
+                        }
+                    }
+                }
+
+                // ===================== TAB 1: STUDENTS & KEYS =====================
+                if (adminTab == 1) {
+                    item(key = "stu_seg") {
+                        val segShape = RoundedCornerShape(50)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(segShape)
+                                .background(cs.surfaceVariant.copy(alpha = 0.65f))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf("Student Keys (${keys.size})", "Android Devices (${devices.size})").forEachIndexed { idx, lbl ->
+                                val sel = studentSubTab == idx
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(segShape)
+                                        .background(if (sel) cs.primary else Color.Transparent)
+                                        .clickable { studentSubTab = idx }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(lbl, color = if (sel) Color.White else cs.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                    }
+
+                    if (studentSubTab == 0) {
+                        item(key = "keys_search") {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                placeholder = { Text("Search key, student name or device...", fontSize = 13.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        item(key = "keys_filter_chips") {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    "All (${keys.size})",
+                                    "Active ($computedActive)",
+                                    "Expiring",
+                                    "Expired ($computedExpired)",
+                                ).forEachIndexed { idx, lbl ->
+                                    val sel = keyFilter == idx
+                                    Surface(
+                                        color = if (sel) cs.primary else cs.surfaceContainerHigh,
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { keyFilter = idx },
+                                    ) {
+                                        Text(
+                                            lbl,
+                                            color = if (sel) Color.White else cs.onSurface,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (loading && keys.isEmpty()) {
+                            item(key = "k_load") {
+                                Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = cs.primary)
+                                }
+                            }
+                        } else if (filteredKeys.isEmpty()) {
+                            item(key = "k_empty") {
+                                Text("No keys match this filter.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                            }
+                        } else {
+                            items(filteredKeys, key = { it.key }) { k ->
+                                KeyCard(
+                                    k = k,
+                                    assignedBatchIds = keyBatchesMap[k.key] ?: emptyList(),
+                                    batchNameMap = adminBatches.toMap(),
+                                    onEditBatches = { editBatchesFor = k },
+                                    onChangeDevice = { changeDeviceFor = k },
+                                    onDelete = { deleteKeyFor = k },
+                                )
+                            }
+                        }
+                    } else {
+                        item(key = "dev_bar") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Registered Android Devices", color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                TextButton(onClick = {
+                                    run(Api.Job { Api.adminClearWebDevices() }, object : Api.Callback<JsonObject> {
+                                        override fun onSuccess(r: JsonObject) {
+                                            toast("Cleaned ${Models.num(r, "removed")} web ghost entries")
+                                            load()
+                                        }
+                                        override fun onError(e: Api.ApiException) { toast(e.message ?: "Failed") }
+                                    })
+                                }) {
+                                    Text("Clean Web Ghosts", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        if (devices.isEmpty()) {
+                            item(key = "dev_empty") {
+                                Text("No Android APK devices registered yet.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                            }
+                        } else {
+                            items(devices.take(30), key = { "dev_${Models.str(it, "device_id")}" }) { dev ->
+                                val did = Models.str(dev, "device_id")
+                                val mdl = Models.str(dev, "model")
+                                val nm = Models.str(dev, "name")
+                                val approved = Models.bool(dev, "approved")
+                                val shape = RoundedCornerShape(20.dp)
+                                Row(
+                                    Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(width = 4.dp, height = 36.dp).clip(RoundedCornerShape(50))
+                                            .background(if (approved) Color(0xFF10B981) else cs.primary)
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            if (nm.isNotEmpty()) "$nm ($mdl)" else mdl,
+                                            color = cs.onSurface,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            did,
+                                            color = cs.primary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                    }
+                                    Surface(
+                                        color = if (approved) Color(0xFF10B981).copy(alpha = 0.14f) else cs.primary,
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { approveTarget = did to mdl },
+                                    ) {
+                                        Text(
+                                            if (approved) "Renew" else "Approve",
+                                            color = if (approved) Color(0xFF059669) else Color.White,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ===================== TAB 2: CONTENT & LIVE =====================
+                if (adminTab == 2) {
+                    item(key = "cnt_grid") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DashCard("Content Manager", "${adminBatches.size} custom courses", R.drawable.m_folder_outline, Color(0xFFE53955), Modifier.weight(1f)) {
+                                    startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java))
+                                }
+                                DashCard("Live & AppX", "Batches, sync & DB", R.drawable.m_folder_multiple_outline, Color(0xFFDC2626), Modifier.weight(1f)) {
+                                    startActivity(Intent(this@AdminPanelActivity, AdminInstitutesActivity::class.java))
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DashCard("Tests & VVI", "MCQ & VVI bank", R.drawable.m_book_open_variant_outline, Color(0xFF0EA5E9), Modifier.weight(1f)) {
+                                    startActivity(Intent(this@AdminPanelActivity, AdminStudyActivity::class.java))
+                                }
+                                DashCard("Extracted TXTs", "${userTxts.size} user file(s)", R.drawable.m_file_pdf_box, Color(0xFFF97316), Modifier.weight(1f)) {
+                                    showUserTxts = true
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "cnt_sync") {
+                        MenuGroup("AUTOMATION & SYNC") {
+                            MenuRow("Sync Telegram Topics Now", "Pull latest videos from linked Telegram topics", R.drawable.m_download, Color(0xFF10B981)) {
                                 toast("Syncing Telegram topics...")
                                 run(Api.Job { Api.syncTgTopicsNow() }, object : Api.Callback<JsonObject> {
                                     override fun onSuccess(r: JsonObject) {
@@ -191,180 +542,88 @@ class AdminPanelActivity : BaseActivity() {
                             }
                         }
                     }
+                }
 
-                    // 3. App & Broadcast Group
+                // ===================== TAB 3: SYSTEM & BROADCAST =====================
+                if (adminTab == 3) {
                     item(key = "grp_app") {
                         MenuGroup("APP & BROADCAST") {
-                            MenuRow("App Control Center", "Texts, toggles & live settings", R.drawable.m_cog_outline, Color(0xFF8B5CF6)) {
+                            MenuRow("App Control Center", "Global thumbnail, texts & live feature flags", R.drawable.m_cog_outline, Color(0xFF8B5CF6)) {
                                 startActivity(Intent(this@AdminPanelActivity, AdminAppControlActivity::class.java))
                             }
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
-                            MenuRow("Notice Banner", "Show announcement banner on Home", R.drawable.m_information_outline, Color(0xFFF59E0B)) {
+                            MenuRow("Notice Banner", "Show announcement banner on student Home", R.drawable.m_information_outline, Color(0xFFF59E0B)) {
                                 showNotice = true
                             }
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
-                            MenuRow("About Page", "Edit developer info & links", R.drawable.m_information_outline, Color(0xFF6366F1)) {
+                            MenuRow("About Page", "Edit developer info & Telegram links", R.drawable.m_information_outline, Color(0xFF6366F1)) {
                                 startActivity(Intent(this@AdminPanelActivity, AdminAboutActivity::class.java))
                             }
                         }
                     }
 
-                    // 4. System Tools Group
                     item(key = "grp_sys") {
-                        MenuGroup("SYSTEM TOOLS") {
-                            MenuRow("Live Console", "Server logs & commands", R.drawable.m_shield_account_outline, Color(0xFFEC4899)) {
+                        MenuGroup("SERVER & SECURITY") {
+                            MenuRow("Live Console", "Real-time server logs & admin commands", R.drawable.m_shield_account_outline, Color(0xFFEC4899)) {
                                 startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java))
                             }
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
-                            MenuRow("Cookies Vault", "Manage encrypted site cookies", R.drawable.m_shield_account_outline, Color(0xFF14B8A6)) {
+                            MenuRow("Cookies Vault", "Manage encrypted extraction cookies", R.drawable.m_shield_account_outline, Color(0xFF14B8A6)) {
                                 startActivity(Intent(this@AdminPanelActivity, AdminCookiesActivity::class.java))
                             }
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 60.dp))
-                            MenuRow("Clear Stream Cache", "Reset temporary cached video links", R.drawable.m_cog_outline, Color(0xFFEF4444)) {
+                            MenuRow("Clear Stream Cache", "Reset temporary cached stream links", R.drawable.m_cog_outline, Color(0xFFEF4444)) {
                                 confirmClearUrls = true
                             }
                         }
                     }
+                }
+            }
 
-                    // 4. Real Android Devices Only (with real hardware model + 1-Tap Approve & Clean Web Ghosts)
-                    item(key = "dev_hdr") {
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Android Devices (${devices.size})",
-                                color = cs.onSurface,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontFamily = DisplayFont,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = {
-                                run(Api.Job { Api.adminClearWebDevices() }, object : Api.Callback<JsonObject> {
-                                    override fun onSuccess(r: JsonObject) {
-                                        toast("Cleaned ${Models.num(r, "removed")} web ghost entries")
-                                        load()
-                                    }
-                                    override fun onError(e: Api.ApiException) { toast(e.message ?: "Failed") }
-                                })
-                            }) {
-                                Text("Clean Web", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    if (devices.isEmpty()) {
-                        item(key = "dev_empty") {
-                            Text(
-                                "No real Android APK devices waiting for approval yet.",
-                                color = cs.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                            )
-                        }
-                    } else {
-                        items(devices.take(20), key = { "dev_${Models.str(it, "device_id")}" }) { dev ->
-                            val did = Models.str(dev, "device_id")
-                            val mdl = Models.str(dev, "model")
-                            val nm = Models.str(dev, "name")
-                            val approved = Models.bool(dev, "approved")
-                            val shape = RoundedCornerShape(20.dp)
-                            Row(
-                                Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        if (nm.isNotEmpty()) "$nm ($mdl)" else mdl,
-                                        color = cs.onSurface,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        did,
-                                        color = cs.primary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                    )
-                                }
-                                Button(
-                                    onClick = { approveTarget = did to mdl },
-                                    shape = RoundedCornerShape(50),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (approved) Color(0xFF10B981) else cs.primary,
-                                        contentColor = Color.White,
-                                    ),
-                                ) {
-                                    Text(if (approved) "Edit / Renew" else "Approve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    // 5. Student Keys Section (inline + New Key button — zero overlap!)
-                    item(key = "keys_hdr") {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // ===== CLEAN 4-TAB BOTTOM NAVIGATION DOCK =====
+            Surface(
+                color = cs.surfaceContainerHigh,
+                shadowElevation = 10.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val navTabs = listOf(
+                        Triple(0, "Dashboard", R.drawable.m_home_outline),
+                        Triple(1, "Students", R.drawable.m_account_key_outline),
+                        Triple(2, "Content", R.drawable.m_folder_outline),
+                        Triple(3, "System", R.drawable.m_cog_outline),
+                    )
+                    navTabs.forEach { (idx, label, iconRes) ->
+                        val sel = adminTab == idx
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (sel) cs.primary else Color.Transparent)
+                                .clickable { adminTab = idx }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
+                            MIcon(iconRes, if (sel) Color.White else cs.onSurfaceVariant, 18.dp)
                             Text(
-                                "Student Keys (${keys.size})",
-                                color = cs.onSurface,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontFamily = DisplayFont,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { load() }) { Text("Refresh", fontSize = 13.sp) }
-                            Button(
-                                onClick = { showCreate = true },
-                                shape = RoundedCornerShape(50),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-                            ) {
-                                Text("+ New Key", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    item(key = "keys_search") {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text("Search key, note or device...") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (loading && keys.isEmpty()) {
-                        item(key = "k_load") {
-                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = cs.primary)
-                            }
-                        }
-                    } else if (keys.isEmpty()) {
-                        item(key = "k_empty") {
-                            Text("No keys found.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
-                        }
-                    } else {
-                        items(keys, key = { it.key }) { k ->
-                            KeyCard(
-                                k = k,
-                                assignedBatchIds = keyBatchesMap[k.key] ?: emptyList(),
-                                batchNameMap = adminBatches.toMap(),
-                                onEditBatches = { editBatchesFor = k },
-                                onChangeDevice = { changeDeviceFor = k },
-                                onDelete = { deleteKeyFor = k },
+                                label,
+                                color = if (sel) Color.White else cs.onSurfaceVariant,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                maxLines = 1,
                             )
                         }
                     }
                 }
             }
         }
-
         if (showCreate || approveTarget != null) {
             val preDev = approveTarget?.first ?: ""
             val preNote = approveTarget?.second ?: ""

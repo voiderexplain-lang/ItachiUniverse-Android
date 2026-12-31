@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -557,11 +558,47 @@ class AdminInstitutesActivity : BaseActivity() {
         }
 
         // ================= MAIN LIVE INSTITUTES MANAGER =================
-        Box(Modifier.fillMaxSize().background(cs.background)) {
-            ScreenScaffold(glassOn, "AppX & Portal", "Live Institutes Manager", { finish() }) { pad ->
+        Column(Modifier.fillMaxSize().background(cs.background)) {
+            Surface(
+                color = cs.surfaceContainerHigh,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(cs.primary).clickable { finish() },
+                        contentAlignment = Alignment.Center,
+                    ) { MIcon(R.drawable.m_arrow_left, Color.White, 20.dp) }
+                    Column(Modifier.weight(1f)) {
+                        Text("Live Institutes", color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, maxLines = 1)
+                        Text("AppX & Portal Manager", color = cs.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                    Surface(
+                        color = cs.primary.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !loading && !busy) { loadAll(true) },
+                    ) {
+                        Text(
+                            if (loading) "..." else "Refresh",
+                            color = cs.primary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
                     Modifier.fillMaxSize().imePadding(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 48.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item(key = "tabs") {
@@ -712,34 +749,70 @@ class AdminInstitutesActivity : BaseActivity() {
                             val thumb = Models.str(b, "thumb_url")
                             val shape = RoundedCornerShape(20.dp)
 
+                            var cardMenuOpen by remember(sid, cid) { mutableStateOf(false) }
+                            val extCnt = Models.num(b, "extracted_count")
+                            val usingDefThumb = Models.bool(b, "using_default_thumb")
                             Column(
                                 Modifier.fillMaxWidth().clip(shape).cardSurface(shape).padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(name, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        if (origName.isNotEmpty() && origName != name) {
-                                            Text("Original: $origName", color = cs.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Box(
+                                        Modifier.padding(top = 2.dp).size(width = 4.dp, height = 38.dp).clip(RoundedCornerShape(50))
+                                            .background(if (extCnt > 0) Color(0xFF10B981) else cs.primary)
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(name, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                            if (isNew) {
+                                                Surface(color = cs.primary, shape = RoundedCornerShape(6.dp)) {
+                                                    Text("NEW", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                }
+                                            }
                                         }
-                                        Text("$inst • #$sortOrder • $cat", color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("$inst • #$sortOrder • $cat", color = cs.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    if (hidden) {
-                                        Surface(color = Color(0xFFEF4444).copy(alpha = 0.14f), shape = RoundedCornerShape(50)) {
-                                            Text("HIDDEN", color = Color(0xFFEF4444), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                    Box {
+                                        Box(
+                                            Modifier.size(34.dp).clip(CircleShape).background(cs.surfaceVariant.copy(alpha = 0.6f)).clickable { cardMenuOpen = true },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("⋮", color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                        DropdownMenu(expanded = cardMenuOpen, onDismissRequest = { cardMenuOpen = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text("Edit / Link Folders", fontWeight = FontWeight.SemiBold) },
+                                                onClick = { cardMenuOpen = false; editBatch = b },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(if (hidden) "Unhide Batch" else "Hide Batch", fontWeight = FontWeight.SemiBold) },
+                                                onClick = {
+                                                    cardMenuOpen = false
+                                                    doAction(if (hidden) "Batch unhidden!" else "Batch hidden!") {
+                                                        Api.adminSaveInstituteBatchMeta(
+                                                            sid, cid, pbids,
+                                                            Models.str(b, "custom_name"),
+                                                            thumb, cat, !hidden, sortOrder, price, isNew
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Delete / Archive", color = cs.error, fontWeight = FontWeight.Bold) },
+                                                onClick = { cardMenuOpen = false; deleteBatchTarget = b },
+                                            )
                                         }
                                     }
                                 }
 
-                                val extCnt = Models.num(b, "extracted_count")
-                                val usingDefThumb = Models.bool(b, "using_default_thumb")
-                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // Compact, non-clipped metadata strip
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Surface(
-                                        color = if (extCnt > 0) Color(0xFF10B981).copy(alpha = 0.15f) else Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                        color = if (extCnt > 0) Color(0xFF10B981).copy(alpha = 0.14f) else Color(0xFFF59E0B).copy(alpha = 0.15f),
                                         shape = RoundedCornerShape(50),
                                     ) {
                                         Text(
-                                            if (extCnt > 0) "Extracted ($extCnt videos)" else "Not Extracted",
+                                            if (extCnt > 0) "✓ $extCnt videos" else "Pending",
                                             color = if (extCnt > 0) Color(0xFF059669) else Color(0xFFD97706),
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.ExtraBold,
@@ -747,19 +820,34 @@ class AdminInstitutesActivity : BaseActivity() {
                                         )
                                     }
                                     if (pbids.isNotEmpty()) {
-                                        val insideLbl = if (pbids.size <= 2) pbids.joinToString(", ") { customBatchMap[it] ?: "#$it" } else "${pbids.size} folders"
-                                        InfoPill("Inside: $insideLbl", strong = true)
+                                        val insideLbl = if (pbids.size == 1) (customBatchMap[pbids[0]] ?: "#${pbids[0]}") else "${pbids.size} courses"
+                                        Surface(color = cs.primaryContainer.copy(alpha = 0.7f), shape = RoundedCornerShape(50), modifier = Modifier.weight(1f, fill = false)) {
+                                            Text(
+                                                "In: $insideLbl",
+                                                color = cs.onPrimaryContainer,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            )
+                                        }
                                     }
-                                    if (isNew) InfoPill("NEW", strong = true)
-                                    if (price > 0) InfoPill("₹$price", strong = true)
-                                    InfoPill(when {
-                                        thumb.isNotEmpty() -> "Custom Thumb ✓"
-                                        usingDefThumb -> "Default Thumb ✓"
-                                        else -> "No Thumb"
-                                    })
+                                    if (hidden) {
+                                        Surface(color = Color(0xFFEF4444).copy(alpha = 0.14f), shape = RoundedCornerShape(50)) {
+                                            Text("HIDDEN", color = Color(0xFFEF4444), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                        }
+                                    }
+                                    if (price > 0) {
+                                        Text("₹$price", color = cs.primary, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                    if (thumb.isNotEmpty() || usingDefThumb) {
+                                        Text(if (thumb.isNotEmpty()) "Thumb ✓" else "Def ✓", color = cs.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
 
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                // Clean 2-button primary action row
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = {
                                             browsingBatch = b
@@ -767,47 +855,16 @@ class AdminInstitutesActivity : BaseActivity() {
                                             loadFolderItems(b, "-1", false)
                                         },
                                         enabled = !busy,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(vertical = 8.dp),
-                                    ) { Text("Folders & Videos", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        contentPadding = PaddingValues(vertical = 9.dp),
+                                    ) { Text("Open Content", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
                                     OutlinedButton(
                                         onClick = { startExtraction(sid, cid, null, false) },
                                         enabled = !busy,
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    ) { Text("Extract", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(
-                                        onClick = { editBatch = b },
-                                        enabled = !busy,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(vertical = 7.dp),
-                                    ) { Text("Edit", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                                    OutlinedButton(
-                                        onClick = {
-                                            doAction(if (hidden) "Batch unhidden!" else "Batch hidden!") {
-                                                Api.adminSaveInstituteBatchMeta(
-                                                    sid, cid, pbids,
-                                                    Models.str(b, "custom_name"),
-                                                    thumb, cat, !hidden, sortOrder, price, isNew
-                                                )
-                                            }
-                                        },
-                                        enabled = !busy,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(vertical = 7.dp),
-                                    ) { Text(if (hidden) "Unhide" else "Hide", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                                    OutlinedButton(
-                                        onClick = { deleteBatchTarget = b },
-                                        enabled = !busy,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(vertical = 7.dp),
-                                    ) { Text("Delete", color = cs.error, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+                                    ) { Text("Extract", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
