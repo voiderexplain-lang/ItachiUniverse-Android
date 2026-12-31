@@ -148,8 +148,8 @@ class AdminPanelActivity : BaseActivity() {
         var keyFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Active, 2=Expiring(<=7d), 3=Expired/Revoked
 
         // Fix 0-stats bug: fall back to live computed counts from loaded keys list
-        val computedActive = keys.count { !it.revoked && it.daysLeft > 0 }
-        val computedExpired = keys.count { it.revoked || it.daysLeft <= 0 }
+        val computedActive = keys.count { !"revoked".equals(it.status, ignoreCase = true) && it.daysLeft > 0 }
+        val computedExpired = keys.count { "revoked".equals(it.status, ignoreCase = true) || it.daysLeft <= 0 }
         val displayActive = maxOf(stats?.active ?: 0, computedActive)
         val displayTotal = maxOf(stats?.total ?: 0, keys.size)
         val displayExpired = maxOf(stats?.expired ?: 0, computedExpired)
@@ -157,9 +157,9 @@ class AdminPanelActivity : BaseActivity() {
 
         val filteredKeys = remember(keys, keyFilter) {
             when (keyFilter) {
-                1 -> keys.filter { !it.revoked && it.daysLeft > 0 }
-                2 -> keys.filter { !it.revoked && it.daysLeft in 1..7 }
-                3 -> keys.filter { it.revoked || it.daysLeft <= 0 }
+                1 -> keys.filter { !"revoked".equals(it.status, ignoreCase = true) && it.daysLeft > 0 }
+                2 -> keys.filter { !"revoked".equals(it.status, ignoreCase = true) && it.daysLeft in 1..7 }
+                3 -> keys.filter { "revoked".equals(it.status, ignoreCase = true) || it.daysLeft <= 0 }
                 else -> keys
             }
         }
