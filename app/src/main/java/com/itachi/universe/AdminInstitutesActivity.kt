@@ -335,6 +335,7 @@ class AdminInstitutesActivity : BaseActivity() {
         var editItem by remember { mutableStateOf<JsonObject?>(null) }
         var addInstitute by remember { mutableStateOf<Pair<String, String>?>(null) }
         var folderPickerBatch by remember { mutableStateOf<JsonObject?>(null) }
+        var cloneBatchTarget by remember { mutableStateOf<JsonObject?>(null) }
         var folderPickerMode by remember { mutableStateOf("video") } // "video" or "pdf"
 
         LaunchedEffect(activeTab, dirQuery) {
@@ -544,24 +545,72 @@ class AdminInstitutesActivity : BaseActivity() {
                 }
             }
 
-            // Edit Folder/Video Item Dialog
+            // Full Edit Lecture / Folder Item Dialog (with decrypted Video, Multi-Quality & PDF links)
             editItem?.let { itObj ->
                 val iid = Models.str(itObj, "id")
+                val mtype = Models.str(itObj, "type").uppercase()
+                val isFolder = mtype == "FOLDER"
                 val origTitle = Models.str(itObj, "original_title").ifEmpty { Models.str(itObj, "title") }
                 var customTitle by remember(itObj) { mutableStateOf(Models.str(itObj, "custom_title").ifEmpty { Models.str(itObj, "title") }) }
                 var sortStr by remember(itObj) { mutableStateOf("${Models.num(itObj, "sort_order")}") }
                 var hidden by remember(itObj) { mutableStateOf(Models.bool(itObj, "hidden")) }
+                var videoUrl by remember(itObj) { mutableStateOf("") }
+                var q360 by remember(itObj) { mutableStateOf("") }
+                var q480 by remember(itObj) { mutableStateOf("") }
+                var q720 by remember(itObj) { mutableStateOf("") }
+                var q1080 by remember(itObj) { mutableStateOf("") }
+                var q2k by remember(itObj) { mutableStateOf("") }
+                var pdfUrl by remember(itObj) { mutableStateOf(Models.str(itObj, "pdf_url")) }
+                var loadingLinks by remember(itObj) { mutableStateOf(!isFolder) }
+
+                LaunchedEffect(sid, cid, iid, isFolder) {
+                    if (!isFolder) {
+                        loadingLinks = true
+                        run(Api.Job { Api.adminInstituteItemDetails(sid, cid, iid) }, object : Api.Callback<JsonObject> {
+                            override fun onSuccess(r: JsonObject) {
+                                videoUrl = Models.str(r, "video_url")
+                                q360 = Models.str(r, "q360")
+                                q480 = Models.str(r, "q480")
+                                q720 = Models.str(r, "q720")
+                                q1080 = Models.str(r, "q1080")
+                                q2k = Models.str(r, "q2k")
+                                val p = Models.str(r, "pdf_url")
+                                if (p.isNotEmpty()) pdfUrl = p
+                                loadingLinks = false
+                            }
+                            override fun onError(e: Api.ApiException) { loadingLinks = false }
+                        })
+                    }
+                }
 
                 AlertDialog(
                     onDismissRequest = { editItem = null },
-                    title = { Text("Edit Folder / Video Item", fontWeight = FontWeight.ExtraBold) },
+                    title = { Text(if (isFolder) "Edit Folder" else "Edit Lecture & Links", fontWeight = FontWeight.ExtraBold) },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Text("Original: $origTitle", color = cs.onSurfaceVariant, fontSize = 11.sp)
-                            OutlinedTextField(value = customTitle, onValueChange = { customTitle = it }, label = { Text("Custom Title (Rename)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = customTitle, onValueChange = { customTitle = it }, label = { Text("Lecture / Folder Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                            if (!isFolder) {
+                                if (loadingLinks) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
+                                        Text("Loading decrypted video & PDF links...", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                                    }
+                                }
+                                OutlinedTextField(value = videoUrl, onValueChange = { videoUrl = it }, label = { Text("Video link (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Text("Multi-Quality Links (optional)", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                                OutlinedTextField(value = q360, onValueChange = { q360 = it }, label = { Text("360p Telegram / video link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(value = q480, onValueChange = { q480 = it }, label = { Text("480p Telegram / video link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(value = q720, onValueChange = { q720 = it }, label = { Text("720p Telegram / video link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(value = q1080, onValueChange = { q1080 = it }, label = { Text("1080p Telegram / video link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(value = q2k, onValueChange = { q2k = it }, label = { Text("2K Telegram / video link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(value = pdfUrl, onValueChange = { pdfUrl = it }, label = { Text("PDF link (Telegram / direct URL)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            }
+
                             OutlinedTextField(
                                 value = sortStr, onValueChange = { sortStr = it.filter { ch -> ch.isDigit() || ch == '-' } },
-                                label = { Text("Sort Order") }, singleLine = true,
+                                label = { Text("Position / Sort Order") }, singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -572,7 +621,7 @@ class AdminInstitutesActivity : BaseActivity() {
                             TextButton(onClick = {
                                 editItem = null
                                 doItemAction("Reset to original!") { Api.adminResetInstituteItemMeta(sid, cid, iid) }
-                            }) { Text("Reset to Default", color = cs.error, fontSize = 12.sp) }
+                            }) { Text("Reset Title/Order to Default", color = cs.error, fontSize = 12.sp) }
                         }
                     },
                     confirmButton = {
@@ -580,7 +629,16 @@ class AdminInstitutesActivity : BaseActivity() {
                             val saveTitle = if (customTitle.trim() == origTitle) "" else customTitle.trim()
                             val ord = sortStr.toIntOrNull() ?: 0
                             editItem = null
-                            doItemAction("Item updated!") { Api.adminSaveInstituteItemMeta(sid, cid, iid, saveTitle, hidden, ord) }
+                            if (isFolder) {
+                                doItemAction("Folder updated!") { Api.adminSaveInstituteItemMeta(sid, cid, iid, saveTitle, hidden, ord) }
+                            } else {
+                                doItemAction("Lecture & links saved!") {
+                                    Api.adminInstituteSaveItemLinks(
+                                        sid, cid, iid, origTitle, saveTitle, hidden, ord,
+                                        videoUrl, q360, q480, q720, q1080, q2k, pdfUrl
+                                    )
+                                }
+                            }
                         }) { Text("Save") }
                     },
                     dismissButton = { TextButton(onClick = { editItem = null }) { Text("Cancel") } },
@@ -823,6 +881,10 @@ class AdminInstitutesActivity : BaseActivity() {
                                             DropdownMenuItem(
                                                 text = { Text("Download Batch TXT", color = Color(0xFF059669), fontWeight = FontWeight.Bold) },
                                                 onClick = { cardMenuOpen = false; downloadBatchTxt(sid, cid) },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Clone to Content Manager", color = Color(0xFF7C3AED), fontWeight = FontWeight.ExtraBold) },
+                                                onClick = { cardMenuOpen = false; cloneBatchTarget = b },
                                             )
                                             DropdownMenuItem(
                                                 text = { Text(if (hidden) "Unhide Batch" else "Hide Batch", fontWeight = FontWeight.SemiBold) },
@@ -1494,6 +1556,107 @@ class AdminInstitutesActivity : BaseActivity() {
                     ) {
                         Text(if (isPdfMode) "Sync (${tickedMap.size})" else "Extract (${tickedMap.size})")
                     }
+                },
+            )
+        }
+
+        // ================= CLONE APPX BATCH TO EDITABLE CONTENT MANAGER DIALOG =================
+        cloneBatchTarget?.let { b ->
+            val sid = Models.num(b, "session_id")
+            val cid = Models.str(b, "course_id")
+            val initName = Models.str(b, "name").ifEmpty { cid }
+            var cloneName by remember(b) { mutableStateOf(initName) }
+            var targetBatchId by remember(b) { mutableIntStateOf(0) } // 0 = New Editable Course
+            var cloning by remember(b) { mutableStateOf(false) }
+
+            AlertDialog(
+                onDismissRequest = { if (!cloning) cloneBatchTarget = null },
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Clone to Content Manager", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        Text("Full manual edit: + Add folders, Edit lecture, links, PDFs & demo mode", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                },
+                text = {
+                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = cloneName,
+                            onValueChange = { cloneName = it },
+                            label = { Text("Course / Folder Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Destination in Content Manager:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (targetBatchId == 0) cs.primary else cs.surfaceVariant.copy(alpha = 0.65f))
+                                .clickable { targetBatchId = 0 }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                (if (targetBatchId == 0) "✓  " else "") + "+ Create as New Editable Course",
+                                color = if (targetBatchId == 0) Color.White else cs.onSurface,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (customBatches.isNotEmpty()) {
+                            Text("Or add inside an existing Course:", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                            customBatches.forEach { (bid, bnm) ->
+                                val sel = targetBatchId == bid
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (sel) cs.primary else cs.surfaceVariant.copy(alpha = 0.6f))
+                                        .clickable { targetBatchId = bid }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                ) {
+                                    Text(
+                                        (if (sel) "✓  " else "") + bnm,
+                                        color = if (sel) Color.White else cs.onSurface,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        if (cloning) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.primary)
+                                Text("Cloning folders, decrypted videos & PDFs...", fontSize = 12.sp, color = cs.primary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !cloning, onClick = { cloneBatchTarget = null }) { Text("Cancel") }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !cloning && cloneName.trim().isNotEmpty(),
+                        onClick = {
+                            cloning = true
+                            run(Api.Job { Api.adminInstituteCloneToCatalog(sid, cid, targetBatchId, cloneName.trim(), "courses") }, object : Api.Callback<JsonObject> {
+                                override fun onSuccess(r: JsonObject) {
+                                    cloning = false
+                                    cloneBatchTarget = null
+                                    val lecCnt = Models.num(r, "lectures_created")
+                                    val subCnt = Models.num(r, "subjects_created")
+                                    toast("Cloned! $subCnt folders, $lecCnt lectures ready in Content Manager.")
+                                    startActivity(Intent(this@AdminInstitutesActivity, AdminContentActivity::class.java))
+                                }
+                                override fun onError(e: Api.ApiException) {
+                                    cloning = false
+                                    toast(e.message ?: "Clone failed.")
+                                }
+                            })
+                        },
+                    ) { Text(if (cloning) "Cloning..." else "Clone Now") }
                 },
             )
         }

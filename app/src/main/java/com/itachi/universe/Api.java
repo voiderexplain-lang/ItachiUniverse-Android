@@ -1186,6 +1186,59 @@ public final class Api {
         return call("POST", "/admin/institutes/pdfs/sync-telegram", b, 45).getAsJsonObject();
     }
 
+    public static JsonObject adminInstituteItemDetails(int sessionId, String courseId, String itemId) throws ApiException {
+        String cid = "", iid = "";
+        try {
+            cid = URLEncoder.encode(courseId == null ? "" : courseId.trim(), "UTF-8");
+            iid = URLEncoder.encode(itemId == null ? "" : itemId.trim(), "UTF-8");
+        } catch (Exception ignored) {}
+        return call("GET", "/admin/institutes/item/details?session_id=" + sessionId + "&course_id=" + cid + "&item_id=" + iid, null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteSaveItemLinks(
+            int sessionId,
+            String courseId,
+            String itemId,
+            String title,
+            String customTitle,
+            boolean hidden,
+            int sortOrder,
+            String videoUrl,
+            String q360,
+            String q480,
+            String q720,
+            String q1080,
+            String q2k,
+            String pdfUrl
+    ) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("session_id", sessionId);
+        b.addProperty("course_id", courseId == null ? "" : courseId.trim());
+        b.addProperty("item_id", itemId == null ? "" : itemId.trim());
+        b.addProperty("title", title == null ? "" : title.trim());
+        b.addProperty("custom_title", customTitle == null ? "" : customTitle.trim());
+        b.addProperty("hidden", hidden);
+        b.addProperty("sort_order", sortOrder);
+        b.addProperty("video_url", videoUrl == null ? "" : videoUrl.trim());
+        b.addProperty("q360", q360 == null ? "" : q360.trim());
+        b.addProperty("q480", q480 == null ? "" : q480.trim());
+        b.addProperty("q720", q720 == null ? "" : q720.trim());
+        b.addProperty("q1080", q1080 == null ? "" : q1080.trim());
+        b.addProperty("q2k", q2k == null ? "" : q2k.trim());
+        b.addProperty("pdf_url", pdfUrl == null ? "" : pdfUrl.trim());
+        return call("POST", "/admin/institutes/item/save-links", b, 30).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteCloneToCatalog(int sessionId, String courseId, int targetBatchId, String customName, String category) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("session_id", sessionId);
+        b.addProperty("course_id", courseId == null ? "" : courseId.trim());
+        b.addProperty("target_batch_id", targetBatchId);
+        b.addProperty("custom_name", customName == null ? "" : customName.trim());
+        b.addProperty("category", category == null || category.trim().isEmpty() ? "courses" : category.trim());
+        return call("POST", "/admin/institutes/batch/clone-to-catalog", b, 90).getAsJsonObject();
+    }
+
     public static String adminInstituteBatchTxtUrl(int sessionId, String courseId) {
         String cid = "", tok = "";
         try {
