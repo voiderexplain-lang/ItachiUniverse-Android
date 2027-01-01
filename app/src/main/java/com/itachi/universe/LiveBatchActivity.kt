@@ -78,6 +78,10 @@ class LiveBatchActivity : BaseActivity() {
         }
     }
 
+    private fun naturalPad(s: String): String {
+        return Regex("\\d+").replace(s.trim().lowercase()) { m -> m.value.padStart(6, '0') }
+    }
+
     private fun organizeItems(arr: JsonArray): List<JsonObject> {
         val raw = arr.mapNotNull { el ->
             if (!el.isJsonObject) return@mapNotNull null
@@ -86,12 +90,18 @@ class LiveBatchActivity : BaseActivity() {
             val nm = Models.str(o, "title").trim().lowercase()
             if (t == "FOLDER" && nm == "home") null else o
         }
-        // Organize cleanly: Folders first (by sort_order then title), then Files/Videos/Links (by sort_order)
+        // Clean organization: Folders first (sort_order + natural numeric order), then Videos, then PDFs/Links
         return raw.sortedWith(
             compareBy<JsonObject>(
-                { if (Models.str(it, "type").equals("FOLDER", ignoreCase = true)) 0 else 1 },
+                {
+                    when (Models.str(it, "type").uppercase()) {
+                        "FOLDER" -> 0
+                        "VIDEO", "LIVE" -> 1
+                        else -> 2
+                    }
+                },
                 { Models.num(it, "sort_order") },
-                { if (Models.str(it, "type").equals("FOLDER", ignoreCase = true)) Models.str(it, "title").lowercase() else "" },
+                { naturalPad(Models.str(it, "title")) },
             )
         )
     }
@@ -238,7 +248,7 @@ class LiveBatchActivity : BaseActivity() {
         }
         BackHandler { goBack() }
 
-        ScreenScaffold(glassOn, instituteName.ifEmpty { "Live Course" }, curNode.second, { goBack() }) { pad ->
+        ScreenScaffold(glassOn, "Course", curNode.second, { goBack() }) { pad ->
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 36.dp),
@@ -264,7 +274,7 @@ class LiveBatchActivity : BaseActivity() {
                         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("No items inside this folder.", color = cs.onSurfaceVariant, fontSize = 13.sp)
                             OutlinedButton(onClick = { loadFolder(curNode.first, true) }) {
-                                Text("Reload from Server", fontWeight = FontWeight.Bold)
+                                Text("Refresh", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -411,13 +421,17 @@ class LiveBatchActivity : BaseActivity() {
                                         Column(Modifier.weight(1f)) {
                                             Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             Text(
-                                                if (isDownloaded) "Downloaded Offline ✓" else if (dlPct >= 0) "Downloading $dlPct%..." else type,
+                                                if (isDownloaded) "Saved Offline ✓" else if (dlPct >= 0) "Downloading $dlPct%..." else type,
                                                 color = if (isDownloaded) Color(0xFF059669) else cs.onSurfaceVariant,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
                                         }
                                     }
+                                    val hasAttachedPdf = Models.bool(itObj, "has_pdf") ||
+                                        Models.bool(itObj, "tg_pdf_synced") ||
+                                        Models.str(itObj, "pdf_url").isNotEmpty() ||
+                                        (itObj.has("pdf_candidates") && itObj.get("pdf_candidates").isJsonArray && itObj.getAsJsonArray("pdf_candidates").size() > 0)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             onClick = { playLiveItem(itObj) },
@@ -428,13 +442,32 @@ class LiveBatchActivity : BaseActivity() {
                                         ) {
                                             Text(if (busyPlayId == iid) "Loading..." else if (isDownloaded) "Play Offline" else "Play", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
+                                        if (hasAttachedPdf) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val pdfVaultId = Downloads.liveVaultId(sessionId, courseId, "pdf_$iid")
+                                                    val pdfUrl = Api.livePdfUrl(sessionId, courseId, iid, title, fw)
+                                                    startActivity(
+                                                        Intent(this@LiveBatchActivity, PdfActivity::class.java)
+                                                            .putExtra("id", pdfVaultId)
+                                                            .putExtra("title", title)
+                                                            .putExtra("subtitle", courseName)
+                                                            .putExtra("direct_url", pdfUrl)
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                            ) {
+                                                Text("PDF", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                            }
+                                        }
                                         OutlinedButton(
                                             onClick = {
                                                 if (dlPct >= 0) {
                                                     Downloads.cancel(vaultId)
                                                     toast("Download cancelled")
                                                 } else if (isDownloaded) {
-                                                    toast("Already saved in Offline Downloads")
+                                                    toast("Already saved offline")
                                                 } else {
                                                     toast("Downloading video...")
                                                     Downloads.startLiveVideo(

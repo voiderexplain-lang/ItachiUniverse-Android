@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.view.Gravity;
+import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -241,12 +242,22 @@ public class PdfPanel extends LinearLayout {
                 acc = 1f;
             }
         });
+        final GestureDetector tapDetector = new GestureDetector(host, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                setZoom(zoom > 1.25f ? 1f : 2f);
+                return true;
+            }
+        });
         rv.addOnItemTouchListener(new RecyclerView.OnItemTouchListener() {
             @Override public boolean onInterceptTouchEvent(RecyclerView r, MotionEvent e) {
                 pinch.onTouchEvent(e);
+                tapDetector.onTouchEvent(e);
                 return pinch.isInProgress();
             }
-            @Override public void onTouchEvent(RecyclerView r, MotionEvent e) { pinch.onTouchEvent(e); }
+            @Override public void onTouchEvent(RecyclerView r, MotionEvent e) {
+                pinch.onTouchEvent(e);
+                tapDetector.onTouchEvent(e);
+            }
             @Override public void onRequestDisallowInterceptTouchEvent(boolean disallow) {}
         });
 

@@ -126,7 +126,7 @@ class SubjectsActivity : BaseActivity() {
                                         Column(Modifier.weight(1f)) {
                                             Text(nm, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             Text(
-                                                inst + (if (extCnt > 0) " • $extCnt videos" else " • Live Auto-Sync"),
+                                                if (extCnt > 0) "$extCnt videos" else "Open Folder",
                                                 color = cs.primary,
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.SemiBold,

@@ -1152,6 +1152,10 @@ public final class Api {
     }
 
     public static JsonObject adminInstituteStartExtract(int sessionId, String courseId, java.util.List<String> courseIds, boolean forceRefresh) throws ApiException {
+        return adminInstituteStartExtract(sessionId, courseId, courseIds, null, forceRefresh);
+    }
+
+    public static JsonObject adminInstituteStartExtract(int sessionId, String courseId, java.util.List<String> courseIds, java.util.List<String> folderIds, boolean forceRefresh) throws ApiException {
         JsonObject b = new JsonObject();
         b.addProperty("session_id", sessionId);
         b.addProperty("course_id", courseId == null ? "" : courseId.trim());
@@ -1160,8 +1164,35 @@ public final class Api {
             for (String cid : courseIds) arr.add(cid);
             b.add("course_ids", arr);
         }
+        if (folderIds != null && !folderIds.isEmpty()) {
+            JsonArray farr = new JsonArray();
+            for (String fid : folderIds) farr.add(fid);
+            b.add("folder_ids", farr);
+        }
         b.addProperty("force_refresh", forceRefresh);
         return call("POST", "/admin/institutes/extract/start", b, 45).getAsJsonObject();
+    }
+
+    public static JsonObject adminInstituteSyncPdfs(int sessionId, String courseId, java.util.List<String> folderIds, boolean forceRefresh) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("session_id", sessionId);
+        b.addProperty("course_id", courseId == null ? "" : courseId.trim());
+        if (folderIds != null && !folderIds.isEmpty()) {
+            JsonArray farr = new JsonArray();
+            for (String fid : folderIds) farr.add(fid);
+            b.add("folder_ids", farr);
+        }
+        b.addProperty("force_refresh", forceRefresh);
+        return call("POST", "/admin/institutes/pdfs/sync-telegram", b, 45).getAsJsonObject();
+    }
+
+    public static String adminInstituteBatchTxtUrl(int sessionId, String courseId) {
+        String cid = "", tok = "";
+        try {
+            cid = URLEncoder.encode(courseId == null ? "" : courseId.trim(), "UTF-8");
+            tok = URLEncoder.encode(adminToken == null ? "" : adminToken.trim(), "UTF-8");
+        } catch (Exception ignored) {}
+        return baseUrl() + "/admin/institutes/batch/txt?session_id=" + sessionId + "&course_id=" + cid + "&token=" + tok;
     }
 
 

@@ -378,7 +378,7 @@ class CategoryActivity : BaseActivity() {
                                                 ) {
                                                     Column(Modifier.weight(1f)) {
                                                         Text(Models.str(lv, "title"), color = cs.onSurface, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                        Text("${Models.str(lv, "institute_name")} • ${Models.str(lv, "course_name")}", color = cs.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text(Models.str(lv, "course_name").ifEmpty { "Live Class" }, color = cs.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         val st = Models.str(lv, "scheduled_at")
                                                         if (st.isNotEmpty()) Text(st, color = cs.primary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                                     }
@@ -460,7 +460,7 @@ class CategoryActivity : BaseActivity() {
 
                                 // 3. TOP-LEVEL LIVE INSTITUTE BATCHES (Synced with Portal App)
                                 if (filteredLiveBatches.isNotEmpty()) {
-                                    item(key = "cat_live_hdr") { SectionTitle("Extracted / Live Batches (${filteredLiveBatches.size})") }
+                                    item(key = "cat_live_hdr") { SectionTitle("Courses & Batches (${filteredLiveBatches.size})") }
                                     filteredLiveBatches.forEach { lb ->
                                         val sid = Models.num(lb, "session_id")
                                         val cid = Models.str(lb, "course_id")
@@ -515,7 +515,7 @@ class CategoryActivity : BaseActivity() {
                                                     }
                                                     Column(Modifier.weight(1f)) {
                                                         Text(nm, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                        Text(inst + (if (extCnt > 0) " • $extCnt videos" else ""), color = cs.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text(if (extCnt > 0) "$extCnt videos" else "Course", color = cs.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     }
                                                     Text("›", color = cs.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                                                 }

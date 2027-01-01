@@ -1,6 +1,7 @@
 package com.itachi.universe
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -186,9 +187,10 @@ class AdminInstitutesActivity : BaseActivity() {
         courseId: String = "",
         courseIds: List<String>? = null,
         forceRefresh: Boolean = false,
+        folderIds: List<String>? = null,
     ) {
         busy = true
-        run(Api.Job { Api.adminInstituteStartExtract(sessionId, courseId, courseIds, forceRefresh) }, object : Api.Callback<JsonObject> {
+        run(Api.Job { Api.adminInstituteStartExtract(sessionId, courseId, courseIds, folderIds, forceRefresh) }, object : Api.Callback<JsonObject> {
             override fun onSuccess(r: JsonObject) {
                 busy = false
                 val j = r.getAsJsonObject("job")
@@ -196,13 +198,47 @@ class AdminInstitutesActivity : BaseActivity() {
                     activeExtractJob = j
                     showExtractDialog = true
                 }
-                toast("Batch extraction started!")
+                toast(if (!folderIds.isNullOrEmpty()) "Selected folder extraction started!" else "Batch extraction started!")
             }
             override fun onError(e: Api.ApiException) {
                 busy = false
                 if (e.unauthorized) toLogin() else toast(e.message ?: "Could not start extraction.")
             }
         })
+    }
+
+    private fun startPdfSync(
+        sessionId: Int,
+        courseId: String,
+        folderIds: List<String>? = null,
+        forceRefresh: Boolean = false,
+    ) {
+        busy = true
+        run(Api.Job { Api.adminInstituteSyncPdfs(sessionId, courseId, folderIds, forceRefresh) }, object : Api.Callback<JsonObject> {
+            override fun onSuccess(r: JsonObject) {
+                busy = false
+                val j = r.getAsJsonObject("job")
+                if (j != null) {
+                    activeExtractJob = j
+                    showExtractDialog = true
+                }
+                toast("Syncing PDFs to Telegram...")
+            }
+            override fun onError(e: Api.ApiException) {
+                busy = false
+                if (e.unauthorized) toLogin() else toast(e.message ?: "Could not start PDF sync.")
+            }
+        })
+    }
+
+    private fun downloadBatchTxt(sessionId: Int, courseId: String) {
+        val u = Api.adminInstituteBatchTxtUrl(sessionId, courseId)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+            toast("Downloading batch TXT...")
+        } catch (_: Exception) {
+            toast("No app found to download TXT.")
+        }
     }
 
     private fun openBatchExtractPicker(sessionId: Int, instituteName: String) {
@@ -304,6 +340,8 @@ class AdminInstitutesActivity : BaseActivity() {
         var editBatch by remember { mutableStateOf<JsonObject?>(null) }
         var editItem by remember { mutableStateOf<JsonObject?>(null) }
         var addInstitute by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var folderPickerBatch by remember { mutableStateOf<JsonObject?>(null) }
+        var folderPickerMode by remember { mutableStateOf("video") } // "video" or "pdf"
 
         LaunchedEffect(activeTab, dirQuery) {
             if (activeTab == 1) {
@@ -785,6 +823,14 @@ class AdminInstitutesActivity : BaseActivity() {
                                                 onClick = { cardMenuOpen = false; editBatch = b },
                                             )
                                             DropdownMenuItem(
+                                                text = { Text("Sync PDFs to Telegram", color = Color(0xFF0284C7), fontWeight = FontWeight.Bold) },
+                                                onClick = { cardMenuOpen = false; folderPickerMode = "pdf"; folderPickerBatch = b },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Download Batch TXT", color = Color(0xFF059669), fontWeight = FontWeight.Bold) },
+                                                onClick = { cardMenuOpen = false; downloadBatchTxt(sid, cid) },
+                                            )
+                                            DropdownMenuItem(
                                                 text = { Text(if (hidden) "Unhide Batch" else "Hide Batch", fontWeight = FontWeight.SemiBold) },
                                                 onClick = {
                                                     cardMenuOpen = false
@@ -860,7 +906,7 @@ class AdminInstitutesActivity : BaseActivity() {
                                         contentPadding = PaddingValues(vertical = 9.dp),
                                     ) { Text("Open Content", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
                                     OutlinedButton(
-                                        onClick = { startExtraction(sid, cid, null, false) },
+                                        onClick = { folderPickerMode = "video"; folderPickerBatch = b },
                                         enabled = !busy,
                                         shape = RoundedCornerShape(14.dp),
                                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
@@ -1250,6 +1296,153 @@ class AdminInstitutesActivity : BaseActivity() {
             )
         }
 
+        // ================= SELECTIVE FOLDER-TREE EXTRACT / PDF-TG SYNC DIALOG =================
+        folderPickerBatch?.let { b ->
+            val sid = Models.num(b, "session_id")
+            val cid = Models.str(b, "course_id")
+            val bname = Models.str(b, "name").ifEmpty { cid }
+            val fw = Models.str(b, "folder_wise_course").ifEmpty { "1" }
+            val isPdfMode = folderPickerMode == "pdf"
+
+            var pickerStack by remember(sid, cid) { mutableStateOf(listOf("-1" to bname)) }
+            var pickerItems by remember(sid, cid) { mutableStateOf<List<JsonObject>>(emptyList()) }
+            var pickerLoading by remember(sid, cid) { mutableStateOf(true) }
+            val tickedIds = remember(sid, cid) { mutableStateListOf<String>() }
+
+            val curPid = pickerStack.lastOrNull()?.first ?: "-1"
+            val curTitle = pickerStack.lastOrNull()?.second ?: bname
+
+            LaunchedEffect(sid, cid, curPid) {
+                pickerLoading = true
+                run(Api.Job {
+                    val res = Api.adminInstituteFolder(sid, cid, curPid, if (curPid == "-1") fw else "", false)
+                    (res.getAsJsonArray("items") ?: JsonArray()).mapNotNull { el ->
+                        if (!el.isJsonObject) return@mapNotNull null
+                        val o = el.asJsonObject
+                        if (Models.str(o, "type").equals("FOLDER", ignoreCase = true)) o else null
+                    }
+                }, object : Api.Callback<List<JsonObject>> {
+                    override fun onSuccess(r: List<JsonObject>) {
+                        pickerItems = r
+                        pickerLoading = false
+                    }
+                    override fun onError(e: Api.ApiException) {
+                        pickerLoading = false
+                        toast(e.message ?: "Could not load folders.")
+                    }
+                })
+            }
+
+            AlertDialog(
+                onDismissRequest = { folderPickerBatch = null },
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            if (isPdfMode) "Sync PDFs to Telegram" else "Select Folders to Extract",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                        )
+                        Text(
+                            curTitle,
+                            color = cs.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                text = {
+                    Column(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (isPdfMode) "Tick 1–2 folders to upload PDFs to Telegram & auto-link, or sync the whole batch."
+                            else "Tick 1–2 folders to extract safely without rate limits (merges into the same batch).",
+                            fontSize = 11.sp,
+                            color = cs.onSurfaceVariant,
+                        )
+                        if (pickerStack.size > 1) {
+                            TextButton(
+                                onClick = { pickerStack = pickerStack.dropLast(1) },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                            ) { Text("← Back to parent folder", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        }
+                        if (pickerLoading) {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = cs.primary)
+                            }
+                        } else if (pickerItems.isEmpty()) {
+                            Text(
+                                "No subfolders here. You can extract/sync the whole batch directly.",
+                                fontSize = 12.sp,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 10.dp),
+                            )
+                        } else {
+                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                pickerItems.forEach { fo ->
+                                    val fid = Models.str(fo, "id")
+                                    val ftitle = Models.str(fo, "title").ifEmpty { fid }
+                                    val sel = tickedIds.contains(fid)
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (sel) cs.primary.copy(alpha = 0.14f) else cs.surfaceVariant.copy(alpha = 0.55f))
+                                            .clickable { if (sel) tickedIds.remove(fid) else tickedIds.add(fid) }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            if (sel) "☑" else "☐",
+                                            color = if (sel) cs.primary else cs.onSurfaceVariant,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            ftitle,
+                                            color = cs.onSurface,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = { pickerStack = pickerStack + (fid to ftitle) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        ) { Text("Open ›", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        folderPickerBatch = null
+                        if (isPdfMode) startPdfSync(sid, cid, null, false)
+                        else startExtraction(sid, cid, null, false, null)
+                    }) {
+                        Text(if (isPdfMode) "All PDFs" else "Whole Batch", fontWeight = FontWeight.Bold)
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = tickedIds.isNotEmpty(),
+                        onClick = {
+                            val chosenFolders = tickedIds.toList()
+                            folderPickerBatch = null
+                            if (isPdfMode) startPdfSync(sid, cid, chosenFolders, false)
+                            else startExtraction(sid, cid, null, false, chosenFolders)
+                        },
+                    ) {
+                        Text(if (isPdfMode) "Sync (${tickedIds.size})" else "Extract (${tickedIds.size})")
+                    }
+                },
+            )
+        }
+
         // ================= LIVE EXTRACTION PROGRESS DIALOG =================
         if (showExtractDialog && activeExtractJob != null) {
             val job = activeExtractJob!!
@@ -1276,8 +1469,14 @@ class AdminInstitutesActivity : BaseActivity() {
                 onDismissRequest = { showExtractDialog = false },
                 title = {
                     Column {
+                        val isPdfJob = Models.str(job, "job_type") == "pdf_sync"
                         Text(
-                            if (jStatus == "running") "Live Batch Extraction ($jPct%)" else "Extraction ${jStatus.uppercase()}",
+                            when {
+                                isPdfJob && jStatus == "running" -> "Syncing PDFs to TG ($jPct%)"
+                                isPdfJob -> "PDF Sync ${jStatus.uppercase()}"
+                                jStatus == "running" -> "Batch Extraction ($jPct%)"
+                                else -> "Extraction ${jStatus.uppercase()}"
+                            },
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp,
                         )
@@ -1313,8 +1512,18 @@ class AdminInstitutesActivity : BaseActivity() {
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { showExtractDialog = false }) {
-                        Text(if (jStatus == "running") "Run in Background" else "Close")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val txtReady = Models.bool(job, "txt_ready")
+                        val jSid = Models.num(job, "session_id")
+                        val jCid = Models.str(job, "course_id")
+                        if (jStatus == "done" && txtReady && jSid > 0 && jCid.isNotEmpty() && !jCid.contains(",")) {
+                            OutlinedButton(onClick = { downloadBatchTxt(jSid, jCid) }) {
+                                Text("Download TXT", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Button(onClick = { showExtractDialog = false }) {
+                            Text(if (jStatus == "running") "Run in Background" else "Close")
+                        }
                     }
                 },
                 dismissButton = {
