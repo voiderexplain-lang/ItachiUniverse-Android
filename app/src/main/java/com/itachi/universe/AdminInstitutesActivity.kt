@@ -268,12 +268,6 @@ class AdminInstitutesActivity : BaseActivity() {
                 busy = false
                 toast(doneMsg)
                 loadAll(true)
-                val sessObj = r.getAsJsonObject("session")
-                if (sessObj != null) {
-                    val sid = Models.num(sessObj, "id")
-                    val nm = Models.str(sessObj, "institute_name").ifEmpty { "Institute" }
-                    if (sid > 0) openBatchExtractPicker(sid, nm)
-                }
             }
             override fun onError(e: Api.ApiException) {
                 busy = false
@@ -1177,7 +1171,7 @@ class AdminInstitutesActivity : BaseActivity() {
                         when (mode) {
                             0 -> {
                                 addInstitute = null
-                                connectAndExtract("Connected! Auto-extracting batches...") { Api.adminInstituteLoginPassword(instName, apiUrl, email, pass) }
+                                connectAndExtract("Institute connected! Tap Extract on any batch.") { Api.adminInstituteLoginPassword(instName, apiUrl, email, pass) }
                             }
                             1 -> {
                                 if (!otpSent) {
@@ -1187,12 +1181,12 @@ class AdminInstitutesActivity : BaseActivity() {
                                     })
                                 } else {
                                     addInstitute = null
-                                    connectAndExtract("Connected! Auto-extracting batches...") { Api.adminInstituteLoginOtpVerify(instName, apiUrl, mobile, otp) }
+                                    connectAndExtract("Institute connected! Tap Extract on any batch.") { Api.adminInstituteLoginOtpVerify(instName, apiUrl, mobile, otp) }
                                 }
                             }
                             else -> {
                                 addInstitute = null
-                                connectAndExtract("Connected! Auto-extracting batches...") { Api.adminInstituteLoginToken(instName, apiUrl, userid, token) }
+                                connectAndExtract("Institute connected! Tap Extract on any batch.") { Api.adminInstituteLoginToken(instName, apiUrl, userid, token) }
                             }
                         }
                     }) { Text(if (mode == 1 && !otpSent) "Send OTP" else "Connect") }
@@ -1239,12 +1233,14 @@ class AdminInstitutesActivity : BaseActivity() {
                             val cid = Models.str(b, "course_id")
                             val bname = Models.str(b, "name").ifEmpty { cid }
                             val sel = pickedIds.contains(cid)
-                            Box(
+                            Row(
                                 Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (sel) cs.primary else cs.surfaceVariant.copy(alpha = 0.7f))
                                     .clickable { if (sel) pickedIds.remove(cid) else pickedIds.add(cid) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     (if (sel) "✓  " else "") + bname,
@@ -1253,7 +1249,25 @@ class AdminInstitutesActivity : BaseActivity() {
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                Surface(
+                                    color = if (sel) Color.White.copy(alpha = 0.22f) else cs.primary.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                        extractPickerSession = null
+                                        folderPickerMode = "video"
+                                        folderPickerBatch = b
+                                    },
+                                ) {
+                                    Text(
+                                        "Folders ›",
+                                        color = if (sel) Color.White else cs.primary,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1307,7 +1321,7 @@ class AdminInstitutesActivity : BaseActivity() {
             var pickerStack by remember(sid, cid) { mutableStateOf(listOf("-1" to bname)) }
             var pickerItems by remember(sid, cid) { mutableStateOf<List<JsonObject>>(emptyList()) }
             var pickerLoading by remember(sid, cid) { mutableStateOf(true) }
-            val tickedIds = remember(sid, cid) { mutableStateListOf<String>() }
+            val tickedMap = remember(sid, cid) { mutableStateMapOf<String, String>() }
 
             val curPid = pickerStack.lastOrNull()?.first ?: "-1"
             val curTitle = pickerStack.lastOrNull()?.second ?: bname
@@ -1336,9 +1350,9 @@ class AdminInstitutesActivity : BaseActivity() {
             AlertDialog(
                 onDismissRequest = { folderPickerBatch = null },
                 title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            if (isPdfMode) "Sync PDFs to Telegram" else "Select Folders to Extract",
+                            if (isPdfMode) "Sync PDFs to Telegram" else "Extract Batch Folders",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp,
                         )
@@ -1350,16 +1364,57 @@ class AdminInstitutesActivity : BaseActivity() {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("video" to "Extract Videos", "pdf" to "Sync PDFs to TG").forEach { (mKey, mLbl) ->
+                                val activeM = folderPickerMode == mKey
+                                Surface(
+                                    color = if (activeM) cs.primary else cs.surfaceVariant.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).clickable { folderPickerMode = mKey },
+                                ) {
+                                    Text(
+                                        mLbl,
+                                        color = if (activeM) Color.White else cs.onSurface,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 },
                 text = {
-                    Column(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.heightIn(max = 390.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (isPdfMode) "Tick 1–2 folders to upload PDFs to Telegram & auto-link, or sync the whole batch."
-                            else "Tick 1–2 folders to extract safely without rate limits (merges into the same batch).",
+                            if (isPdfMode) "Tick 1–2 folders to upload PDFs to Telegram & auto-link them to this batch."
+                            else "Open folders & tick 1–2 at a time to extract safely without hitting rate limits (merges into this same batch).",
                             fontSize = 11.sp,
                             color = cs.onSurfaceVariant,
                         )
+                        if (tickedMap.isNotEmpty()) {
+                            Surface(color = cs.primaryContainer.copy(alpha = 0.65f), shape = RoundedCornerShape(12.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "Selected (${tickedMap.size}): ${tickedMap.values.take(2).joinToString(", ")}${if (tickedMap.size > 2) " +${tickedMap.size - 2}" else ""}",
+                                        color = cs.onPrimaryContainer,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        onClick = { tickedMap.clear() },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    ) { Text("Clear", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                        }
                         if (pickerStack.size > 1) {
                             TextButton(
                                 onClick = { pickerStack = pickerStack.dropLast(1) },
@@ -1372,7 +1427,7 @@ class AdminInstitutesActivity : BaseActivity() {
                             }
                         } else if (pickerItems.isEmpty()) {
                             Text(
-                                "No subfolders here. You can extract/sync the whole batch directly.",
+                                "No subfolders here. Tap '${if (isPdfMode) "All PDFs" else "Whole Batch"}' below or go back to select a parent folder.",
                                 fontSize = 12.sp,
                                 color = cs.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 10.dp),
@@ -1382,13 +1437,13 @@ class AdminInstitutesActivity : BaseActivity() {
                                 pickerItems.forEach { fo ->
                                     val fid = Models.str(fo, "id")
                                     val ftitle = Models.str(fo, "title").ifEmpty { fid }
-                                    val sel = tickedIds.contains(fid)
+                                    val sel = tickedMap.containsKey(fid)
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(if (sel) cs.primary.copy(alpha = 0.14f) else cs.surfaceVariant.copy(alpha = 0.55f))
-                                            .clickable { if (sel) tickedIds.remove(fid) else tickedIds.add(fid) }
+                                            .clickable { if (sel) tickedMap.remove(fid) else tickedMap[fid] = ftitle }
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1429,15 +1484,15 @@ class AdminInstitutesActivity : BaseActivity() {
                 },
                 confirmButton = {
                     Button(
-                        enabled = tickedIds.isNotEmpty(),
+                        enabled = tickedMap.isNotEmpty(),
                         onClick = {
-                            val chosenFolders = tickedIds.toList()
+                            val chosenFolders = tickedMap.keys.toList()
                             folderPickerBatch = null
                             if (isPdfMode) startPdfSync(sid, cid, chosenFolders, false)
                             else startExtraction(sid, cid, null, false, chosenFolders)
                         },
                     ) {
-                        Text(if (isPdfMode) "Sync (${tickedIds.size})" else "Extract (${tickedIds.size})")
+                        Text(if (isPdfMode) "Sync (${tickedMap.size})" else "Extract (${tickedMap.size})")
                     }
                 },
             )
